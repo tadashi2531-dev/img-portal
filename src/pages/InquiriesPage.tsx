@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { FieldMic, useVoiceApply } from "../components/VoiceContext.tsx";
-import { Banner } from "../components/ui.tsx";
+import { AutosizeTextarea, Banner } from "../components/ui.tsx";
 import { listCustomers } from "../lib/api.ts";
 import { toMessage } from "../lib/errors.ts";
 import { formatDateJa, formatYen, parseYen, todayISO } from "../lib/money.ts";
+import { appendDictation } from "../lib/speech.ts";
 import {
   EXPENSE_CATEGORIES,
   INQUIRY_STATUSES,
@@ -55,11 +56,11 @@ export function InquiriesPage() {
     const heard = transcript.trim();
     if (!heard) return;
     if (id) {
-      setSurvey((value) => ({ ...value, notes: heard }));
-      setNotice("聞き取りを現地調査のメモに入れました。保存はしていません。");
+      setSurvey((value) => ({ ...value, notes: appendDictation(value.notes, heard) }));
+      setNotice("聞き取りを現地調査のメモに足しました。保存はしていません。");
       return;
     }
-    setForm((value) => ({ ...value, details: heard }));
+    setForm((value) => ({ ...value, details: appendDictation(value.details, heard) }));
     setNotice("聞き取りを依頼内容に入れました。保存はしていません。");
   });
 
@@ -241,12 +242,12 @@ export function InquiriesPage() {
               <span>同行者</span>
               <input value={survey.attendees} onChange={(event) => setSurvey({ ...survey, attendees: event.target.value })} />
             </label>
-            <FieldMic onApply={(attendees) => setSurvey((value) => ({ ...value, attendees }))} />
+            <FieldMic separator=" " value={survey.attendees} onChange={(attendees) => setSurvey((value) => ({ ...value, attendees }))} />
             <label className="field">
               <span>メモ</span>
-              <textarea rows={2} value={survey.notes} onChange={(event) => setSurvey({ ...survey, notes: event.target.value })} />
+              <AutosizeTextarea value={survey.notes} onChange={(notes) => setSurvey((value) => ({ ...value, notes }))} />
             </label>
-            <FieldMic onApply={(notes) => setSurvey((value) => ({ ...value, notes }))} />
+            <FieldMic value={survey.notes} onChange={(notes) => setSurvey((value) => ({ ...value, notes }))} />
             <button className="btn" type="button" onClick={() => void saveSurvey()}>
               調査を追加
             </button>
@@ -283,9 +284,9 @@ export function InquiriesPage() {
             </div>
             <label className="field">
               <span>メモ</span>
-              <input value={expense.notes} onChange={(event) => setExpense({ ...expense, notes: event.target.value })} />
+              <AutosizeTextarea value={expense.notes} onChange={(notes) => setExpense((value) => ({ ...value, notes }))} />
             </label>
-            <FieldMic onApply={(notes) => setExpense((value) => ({ ...value, notes }))} />
+            <FieldMic value={expense.notes} onChange={(notes) => setExpense((value) => ({ ...value, notes }))} />
             <button className="btn" type="button" onClick={() => void saveExpense()}>
               経費を追加
             </button>
@@ -311,7 +312,7 @@ export function InquiriesPage() {
                 <input value={query} placeholder="得意先・現場名・内容" onChange={(event) => setQuery(event.target.value)} />
               </label>
             </div>
-            <FieldMic onApply={(text) => setQuery(text.trim())} />
+            <FieldMic separator=" " value={query} onChange={setQuery} />
           </section>
           <form
             className="card stack"
@@ -338,17 +339,17 @@ export function InquiriesPage() {
                 ))}
               </datalist>
             </label>
-            <FieldMic onApply={(customerName) => setForm((value) => ({ ...value, customerName }))} />
+            <FieldMic separator="" value={form.customerName} onChange={(customerName) => setForm((value) => ({ ...value, customerName }))} />
             <label className="field">
               <span>現場名 *</span>
               <input required value={form.siteName} onChange={(event) => setForm({ ...form, siteName: event.target.value })} />
             </label>
-            <FieldMic onApply={(siteName) => setForm((value) => ({ ...value, siteName }))} />
+            <FieldMic separator="" value={form.siteName} onChange={(siteName) => setForm((value) => ({ ...value, siteName }))} />
             <label className="field">
               <span>依頼内容</span>
-              <textarea rows={3} value={form.details} onChange={(event) => setForm({ ...form, details: event.target.value })} />
+              <AutosizeTextarea value={form.details} onChange={(details) => setForm((value) => ({ ...value, details }))} />
             </label>
-            <FieldMic onApply={(details) => setForm((value) => ({ ...value, details }))} />
+            <FieldMic value={form.details} onChange={(details) => setForm((value) => ({ ...value, details }))} />
             <label className="field">
               <span>経路</span>
               <input list="inquiry-sources" value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} />
@@ -360,8 +361,9 @@ export function InquiriesPage() {
             </label>
             <label className="field">
               <span>メモ</span>
-              <textarea rows={2} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
+              <AutosizeTextarea value={form.notes} onChange={(notes) => setForm((value) => ({ ...value, notes }))} />
             </label>
+            <FieldMic value={form.notes} onChange={(notes) => setForm((value) => ({ ...value, notes }))} />
             <button className="btn" type="submit">
               受付として保存
             </button>

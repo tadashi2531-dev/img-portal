@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FieldMic, useVoiceApply } from "../components/VoiceContext.tsx";
+import { appendDictation } from "../lib/speech.ts";
 import { Banner } from "../components/ui.tsx";
 import { toMessage } from "../lib/errors.ts";
 import { formatDateJa, formatYen, todayISO } from "../lib/money.ts";
@@ -17,7 +18,7 @@ export function OrdersPage() {
   const [busyId, setBusyId] = useState("");
 
   useVoiceApply(({ transcript }) => {
-    setQuery(transcript.trim());
+    setQuery((current) => appendDictation(current, transcript, " "));
     setNotice("聞き取りを検索欄に入れました。受注や送信はしていません。");
   });
 
@@ -96,7 +97,7 @@ export function OrdersPage() {
             <input value={query} placeholder="得意先・現場名・見積番号" onChange={(event) => setQuery(event.target.value)} />
           </label>
         </div>
-        <FieldMic onApply={(text) => setQuery(text.trim())} />
+        <FieldMic separator=" " value={query} onChange={setQuery} />
       </section>
       <section className="card totals">
         <div className="total-row">

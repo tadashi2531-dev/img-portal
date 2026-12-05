@@ -5,14 +5,16 @@ export type VoiceIntent =
 
 type RecognitionCtor = new () => SpeechRecognitionLike;
 
+export type SpeechResult = ArrayLike<{ transcript: string }> & { isFinal: boolean };
+
 export type SpeechRecognitionLike = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
   start: () => void;
   stop: () => void;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onresult: ((event: { resultIndex: number; results: ArrayLike<SpeechResult> }) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
 };
 
@@ -47,6 +49,8 @@ export function extractCompanyName(text: string): string {
 export function interpretSpeech(text: string, today = new Date()): VoiceIntent {
   const raw = text.trim();
   if (!raw) return { kind: "text", text: "" };
+  // 長い聞き取りは命令ではなく本文。短い「見積を作って」だけをコマンドにする。
+  if (raw.length > 80) return { kind: "text", text: raw };
   if (raw.includes("工程") && (raw.includes("追加") || raw.includes("入れ"))) {
     const content = raw
       .replace(/^.*工程に/, "")
@@ -77,5 +81,20 @@ export function describeIntent(intent: VoiceIntent): string {
     return `見積の流用: ${customer} / ${keyword}`;
   }
   if (intent.kind === "job_day") return `工程の追加: ${intent.date} ${intent.content}`;
-  return "聞き取った文章を、開いている画面の欄に入れます。保存はしません。";
+  return "聞き取った文章を、開いている画面の欄に足します。保存はしません。";
+}
+
+export function appendDictation(current: string, chunk: string, separator: "\n" | " " | "" = "\n"): string {
+  const piece = chunk.replace(/\s+/g, " ").trim();
+  if (!piece) return current;
+  if (!current) return piece;
+  if (separator === "" || current.endsWith(separator) || current.endsWith("\n")) return `${current}${piece}`;
+  return `${current}${separator}${piece}`;
+}
+
+export function joinDictation(base: string, spoken: string, separator: "\n" | " " | "" = "\n"): string {
+  if (!spoken) return base;
+  if (!base) return spoken;
+  if (separator === "" || base.endsWith(separator) || base.endsWith("\n")) return `${base}${spoken}`;
+  return `${base}${separator}${spoken}`;
 }

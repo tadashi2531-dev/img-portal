@@ -6,6 +6,7 @@ import { MailSendPanel } from "../components/MailSendPanel.tsx";
 import { FieldMic, useVoiceApply } from "../components/VoiceContext.tsx";
 import { Banner, HazardStripe, SelectField, TextArea, TextField } from "../components/ui.tsx";
 import { renderDocumentPdf } from "../lib/documentPdf.ts";
+import { appendDictation } from "../lib/speech.ts";
 import { useUnsaved } from "../components/unsaved.tsx";
 import { duplicateEstimate, getEstimate, listCustomers, saveEstimate, suggestEstimateNo, type EstimateLineInput } from "../lib/api.ts";
 import { markEstimateOrdered } from "../lib/portalApi.ts";
@@ -170,7 +171,9 @@ export function EstimateEditorPage() {
   const { settings } = useCompany();
   useVoiceApply(({ transcript, intent }) => {
     if (intent.kind === "estimate" && intent.keyword) patch({ title: intent.keyword });
-    else if (intent.kind === "text" && transcript) patch({ notes: transcript });
+    else if (intent.kind === "text" && transcript) {
+      setForm((current) => ({ ...current, notes: appendDictation(current.notes, transcript) }));
+    }
     setNotice("聞き取りを欄に入れました。保存はしていません。");
   });
   const mailRef = useRef<HTMLDivElement>(null);
@@ -488,9 +491,9 @@ export function EstimateEditorPage() {
           <TextField label="発行日" type="date" value={form.issueDate} onChange={(issueDate) => patch({ issueDate })} />
           <TextField label="有効期限" type="date" value={form.validUntil} onChange={(validUntil) => patch({ validUntil })} />
           <TextField label="現場名" value={form.siteName} onChange={(siteName) => patch({ siteName })} />
-          <FieldMic onApply={(siteName) => patch({ siteName })} />
+          <FieldMic separator=" " value={form.siteName} onChange={(siteName) => patch({ siteName })} />
           <TextField label="件名" value={form.title} onChange={(title) => patch({ title })} />
-          <FieldMic onApply={(title) => patch({ title })} />
+          <FieldMic separator=" " value={form.title} onChange={(title) => patch({ title })} />
         </div>
         <div className="segment" role="group" aria-label="得意先の選び方">
           <button type="button" className={!form.createCustomer ? "on" : ""} onClick={() => patch({ createCustomer: false })}>
@@ -530,7 +533,7 @@ export function EstimateEditorPage() {
           </SelectField>
         )}
         <TextArea label="備考" value={form.notes} onChange={(notes) => patch({ notes })} />
-        <FieldMic onApply={(notes) => patch({ notes })} />
+        <FieldMic value={form.notes} onChange={(notes) => patch({ notes })} />
       </section>
 
       <section className="card stack">

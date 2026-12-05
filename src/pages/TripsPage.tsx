@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { FictionNote } from "../components/FictionNote.tsx";
-import { Banner } from "../components/ui.tsx";
+import { FieldMic } from "../components/VoiceContext.tsx";
+import { AutosizeTextarea, Banner } from "../components/ui.tsx";
 import { toMessage } from "../lib/errors.ts";
 import { formatDateJa } from "../lib/money.ts";
 import { hotelSearchLinks } from "../lib/hotelLinks.ts";
@@ -177,11 +178,13 @@ function TripEditor({ id }: { id: string }) {
         </div>
         <label className="field">
           <span>移動メモ</span>
-          <textarea rows={3} value={trip.travelNotes} onChange={(event) => patch({ travelNotes: event.target.value })} />
+          <AutosizeTextarea value={trip.travelNotes} onChange={(travelNotes) => patch({ travelNotes })} />
+          <FieldMic value={trip.travelNotes} onChange={(travelNotes) => patch({ travelNotes })} />
         </label>
         <label className="field">
           <span>備考</span>
-          <textarea rows={3} value={trip.notes} onChange={(event) => patch({ notes: event.target.value })} />
+          <AutosizeTextarea value={trip.notes} onChange={(notes) => patch({ notes })} />
+          <FieldMic value={trip.notes} onChange={(notes) => patch({ notes })} />
         </label>
       </section>
       <section className="card stack">

@@ -1,4 +1,4 @@
-import { useId, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 
 export function HazardStripe() {
   return <div className="hazard" aria-hidden="true" />;
@@ -63,6 +63,39 @@ export function TextField({
   );
 }
 
+export function AutosizeTextarea({
+  value,
+  onChange,
+  rows = 4,
+  placeholder,
+  id,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  rows?: number;
+  placeholder?: string;
+  id?: string;
+} & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange" | "rows" | "placeholder" | "id">) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.max(element.scrollHeight, 120)}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      id={id}
+      className="grow"
+      rows={rows}
+      value={value}
+      placeholder={placeholder}
+      onChange={(event) => onChange(event.target.value)}
+    />
+  );
+}
+
 export function TextArea({
   label,
   value,
@@ -78,7 +111,7 @@ export function TextArea({
   return (
     <label className="field" htmlFor={id}>
       <span>{label}</span>
-      <textarea id={id} rows={rows} value={value} onChange={(event) => onChange(event.target.value)} />
+      <AutosizeTextarea id={id} rows={rows} value={value} onChange={onChange} />
     </label>
   );
 }
