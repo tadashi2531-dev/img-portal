@@ -134,16 +134,16 @@ export function SettingsPage() {
             </button>
           </div>
           <FieldMic
-            onApply={(text) => {
+            separator=""
+            value={emails[emails.length - 1] ?? ""}
+            onChange={(text) => {
               const heard = cleanAddress(text);
               setEmails((current) => {
                 const next = current.length > 0 ? [...current] : [""];
-                const empty = next.findIndex((item) => !item.trim());
-                if (empty >= 0) next[empty] = heard;
-                else next.push(heard);
+                next[next.length - 1] = heard;
                 return next;
               });
-              setNotice("聞き取りをメール欄に入れました。保存はしていません。");
+              setNotice("聞き取りをメール欄に足しました。保存はしていません。");
             }}
           />
         </div>

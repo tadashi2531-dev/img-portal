@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { primaryEmail, useCompany } from "../components/CompanyContext.tsx";
 import { FictionNote } from "../components/FictionNote.tsx";
 import { MailSendPanel } from "../components/MailSendPanel.tsx";
-import { Banner } from "../components/ui.tsx";
+import { FieldMic } from "../components/VoiceContext.tsx";
+import { AutosizeTextarea, Banner } from "../components/ui.tsx";
 import { listCustomers } from "../lib/api.ts";
 import { toMessage } from "../lib/errors.ts";
 import { formatDateJa } from "../lib/money.ts";
@@ -115,7 +116,8 @@ export function DocumentsPage() {
         </div>
         <label className="field">
           <span>備考</span>
-          <textarea rows={2} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
+          <AutosizeTextarea value={form.notes} onChange={(notes) => setForm((current) => ({ ...current, notes }))} />
+          <FieldMic value={form.notes} onChange={(notes) => setForm((current) => ({ ...current, notes }))} />
         </label>
         {form.id ? (
           <MailSendPanel

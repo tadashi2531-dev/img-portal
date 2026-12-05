@@ -3,7 +3,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { primaryEmail, useCompany } from "../components/CompanyContext.tsx";
 import { FictionNote } from "../components/FictionNote.tsx";
 import { MailSendPanel } from "../components/MailSendPanel.tsx";
-import { Banner } from "../components/ui.tsx";
+import { FieldMic } from "../components/VoiceContext.tsx";
+import { AutosizeTextarea, Banner } from "../components/ui.tsx";
 import { renderDocumentPdf } from "../lib/documentPdf.ts";
 import { listCustomers } from "../lib/api.ts";
 import { buildInvoiceEmail } from "../lib/emailDraft.ts";
@@ -210,7 +211,8 @@ export function InvoiceEditorPage() {
         </div>
         <label className="field">
           <span>備考</span>
-          <textarea rows={3} value={invoice.notes} onChange={(event) => patch({ notes: event.target.value })} />
+          <AutosizeTextarea value={invoice.notes} onChange={(notes) => patch({ notes })} />
+          <FieldMic value={invoice.notes} onChange={(notes) => patch({ notes })} />
         </label>
       </section>
       <section className="card stack">

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { useVoiceApply } from "../components/VoiceContext.tsx";
-import { Banner } from "../components/ui.tsx";
+import { useFieldDictation, useVoiceApply } from "../components/VoiceContext.tsx";
+import { AutosizeTextarea, Banner } from "../components/ui.tsx";
 import { toMessage } from "../lib/errors.ts";
-import { speechRecognitionCtor, speechSupported, type SpeechRecognitionLike } from "../lib/speech.ts";
+import { appendDictation } from "../lib/speech.ts";
 import { listAiInbox, sendAiInbox, type AiInboxItem, type AiLink } from "../lib/portalApi.ts";
 
 function linkHref(link: AiLink): string {
@@ -21,18 +21,17 @@ function linkHref(link: AiLink): string {
 }
 
 export function AiTalkPage() {
-  const supported = speechSupported();
   const [draft, setDraft] = useState("");
-  const [listening, setListening] = useState(false);
   const [rows, setRows] = useState<AiInboxItem[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [sending, setSending] = useState(false);
+  const dictation = useFieldDictation(draft, setDraft);
 
   useVoiceApply(({ transcript }) => {
     const heard = transcript.trim();
     if (!heard) return;
-    setDraft((current) => (current.trim() ? `${current.trim()}\n${heard}` : heard));
+    setDraft((current) => appendDictation(current, heard));
     setNotice("聞き取りを文章に入れました。AIに送るまでは保存しません。");
   });
 
@@ -49,24 +48,6 @@ export function AiTalkPage() {
     const timer = window.setInterval(() => void reload(), 30000);
     return () => window.clearInterval(timer);
   }, []);
-
-  function listen() {
-    const Ctor = speechRecognitionCtor();
-    if (!Ctor) return;
-    const recognition: SpeechRecognitionLike = new Ctor();
-    recognition.lang = "ja-JP";
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.onresult = (event) => {
-      const heard = event.results[0]?.[0]?.transcript?.trim() ?? "";
-      if (heard) setDraft((current) => (current.trim() ? `${current.trim()}\n${heard}` : heard));
-      setListening(false);
-    };
-    recognition.onerror = () => setListening(false);
-    recognition.onend = () => setListening(false);
-    setListening(true);
-    recognition.start();
-  }
 
   async function send() {
     const text = draft.trim();
@@ -97,13 +78,19 @@ export function AiTalkPage() {
       {error ? <Banner tone="error">{error}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
       <section className="card stack ai-talk">
-        <button type="button" className="mic-hero" disabled={!supported || listening} onClick={listen}>
-          {listening ? "聞いています" : "マイク"}
+        <button type="button" className="mic-hero" disabled={!dictation.supported} onClick={dictation.toggle}>
+          {dictation.listening ? "停止" : "マイク"}
         </button>
-        {supported ? <p className="fine">話した文章は下に出ます。直してから「AIに送る」を押してください。</p> : <p className="fine">このブラウザは音声入力に対応していません。文章は入力できます。iPhone の Safari ではマイクが使えます。</p>}
+        {dictation.supported ? (
+          <p className="fine">停止するまで聞き続け、文章は下に足します。直してから「AIに送る」を押してください。</p>
+        ) : (
+          <p className="fine">このブラウザは音声入力に対応していません。文章は入力できます。iPhone の Safari ではマイクが使えます。</p>
+        )}
+        {dictation.blocked ? <p className="fine">{dictation.blocked}</p> : null}
+        {dictation.interim ? <p className="fine">聞き取り中: {dictation.interim}</p> : null}
         <label className="field">
           <span>話した内容</span>
-          <textarea rows={5} value={draft} placeholder="ここに話すか、入力します" onChange={(event) => setDraft(event.target.value)} />
+          <AutosizeTextarea rows={5} value={draft} placeholder="ここに話すか、入力します" onChange={setDraft} />
         </label>
         <button className="btn" type="button" disabled={sending || !draft.trim()} onClick={() => void send()}>
           {sending ? "送信中…" : "AIに送る"}

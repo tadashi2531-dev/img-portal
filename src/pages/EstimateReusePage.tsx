@@ -97,7 +97,7 @@ export function EstimateReusePage() {
           <span>検索</span>
           <input value={keyword} placeholder="例: マンション 外壁塗装" onChange={(event) => setKeyword(event.target.value)} />
         </label>
-        <FieldMic onApply={setKeyword} />
+        <FieldMic separator=" " value={keyword} onChange={setKeyword} />
         <button className="btn" type="button" disabled={busy} onClick={() => void search()}>
           {busy ? "検索中…" : "近い見積を探す"}
         </button>
@@ -154,7 +154,9 @@ export function EstimateReusePage() {
           />
         </label>
         <FieldMic
-          onApply={(text) => {
+          separator=""
+          value={customerName}
+          onChange={(text) => {
             setCustomerName(text);
             setCustomerId("");
           }}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { FieldMic } from "../components/VoiceContext.tsx";
 import { Banner, TextArea, TextField } from "../components/ui.tsx";
 import { deleteCustomer, listCustomers, saveCustomer } from "../lib/api.ts";
 import { toMessage } from "../lib/errors.ts";
@@ -97,6 +98,7 @@ export function CustomersPage() {
         <TextField label="連絡先" value={form.contact} onChange={(contact) => patch({ contact })} placeholder="担当者・電話・メール" />
         <TextField label="住所" value={form.address} onChange={(address) => patch({ address })} />
         <TextArea label="備考" value={form.notes} onChange={(notes) => patch({ notes })} />
+        <FieldMic value={form.notes} onChange={(notes) => patch({ notes })} />
         <div className="row-actions">
           <button className="btn" type="submit" disabled={saving}>
             {saving ? "保存中…" : form.id ? "更新する" : "登録する"}

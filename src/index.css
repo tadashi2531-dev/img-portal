@@ -171,7 +171,12 @@ a { color: var(--yellow); }
   padding: 10px 12px;
 }
 
-.field textarea { min-height: 120px; resize: vertical; }
+.field textarea, textarea.grow {
+  min-height: 120px;
+  resize: vertical;
+  field-sizing: content;
+  overflow: auto;
+}
 .field input:focus, .field select:focus, .field textarea:focus, .tax-input:focus {
   outline: 2px solid var(--yellow);
   border-color: var(--yellow);

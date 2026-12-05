@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { FictionNote } from "../components/FictionNote.tsx";
-import { useVoiceApply } from "../components/VoiceContext.tsx";
-import { Banner } from "../components/ui.tsx";
+import { FieldMic, useVoiceApply } from "../components/VoiceContext.tsx";
+import { AutosizeTextarea, Banner } from "../components/ui.tsx";
+import { appendDictation } from "../lib/speech.ts";
 import { listCustomers } from "../lib/api.ts";
 import { toMessage } from "../lib/errors.ts";
 import { formatYen } from "../lib/money.ts";
@@ -84,8 +85,8 @@ export function JobDetailPage() {
       setNotice("聞き取りを工程の行に入れました。保存ボタンを押すまで記録されません。");
       return;
     }
-    patch({ notes: transcript });
-    setNotice("聞き取りをメモに入れました。保存はしていません。");
+    setJob((current) => (current ? { ...current, notes: appendDictation(current.notes, transcript) } : current));
+    setNotice("聞き取りをメモに足しました。保存はしていません。");
   });
 
   if (!job) return error ? <Banner tone="error">{error}</Banner> : <p className="fine">読み込み中…</p>;
@@ -181,11 +182,12 @@ export function JobDetailPage() {
             />
           </label>
         </div>
-        <p className="fine">{weatherNote || "住所か緯度経度があると、工程の日に天気を出します。音声報告はまだありません。"}</p>
+        <p className="fine">{weatherNote || "住所か緯度経度があると、工程の日に天気を出します。作業内容とメモはマイクで長く話せます。"}</p>
         <label className="field">
           <span>メモ</span>
-          <textarea rows={3} value={job.notes} onChange={(event) => patch({ notes: event.target.value })} />
+          <AutosizeTextarea value={job.notes} onChange={(notes) => patch({ notes })} />
         </label>
+        <FieldMic value={job.notes} onChange={(notes) => patch({ notes })} />
       </section>
       <section className="card stack">
         <h2>日別工程</h2>
@@ -202,8 +204,9 @@ export function JobDetailPage() {
               </label>
               <label className="field">
                 <span>作業内容</span>
-                <input value={day.workContent} onChange={(event) => patchDay(index, { workContent: event.target.value })} />
+                <AutosizeTextarea value={day.workContent} onChange={(workContent) => patchDay(index, { workContent })} />
               </label>
+              <FieldMic value={day.workContent} onChange={(workContent) => patchDay(index, { workContent })} />
               <label className="field">
                 <span>塗料</span>
                 <input value={day.paint} onChange={(event) => patchDay(index, { paint: event.target.value })} />
