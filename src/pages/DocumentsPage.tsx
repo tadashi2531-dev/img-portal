@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { useAuth } from "../auth/AuthContext.tsx";
 import { primaryEmail, useCompany } from "../components/CompanyContext.tsx";
 import { FictionNote } from "../components/FictionNote.tsx";
 import { MailSendPanel } from "../components/MailSendPanel.tsx";
+import { DraftRestored, useFieldDraft } from "../components/fieldDraft.tsx";
 import { FieldMic } from "../components/VoiceContext.tsx";
 import { AutosizeTextarea, Banner } from "../components/ui.tsx";
 import { listCustomers } from "../lib/api.ts";
@@ -14,10 +16,20 @@ import type { Customer } from "../lib/types.ts";
 const EMPTY = { id: "", customerId: "", jobId: "", title: "", docKind: "契約書" as DocKind, status: "missing" as DocStatus, dueOn: "", notes: "" };
 
 export function DocumentsPage() {
+  const { session } = useAuth();
   const [rows, setRows] = useState<DocumentRow[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [jobs, setJobs] = useState<{ id: string; title: string }[]>([]);
   const [form, setForm] = useState(EMPTY);
+  const [notesPersisted, setNotesPersisted] = useState("");
+  const notesDraft = useFieldDraft({
+    userId: session?.user.id,
+    scope: form.id ? `document:${form.id}` : "document:new",
+    field: "notes",
+    value: form.notes,
+    persisted: notesPersisted,
+    onRestore: (notes) => setForm((current) => ({ ...current, notes })),
+  });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const { settings } = useCompany();
@@ -56,7 +68,9 @@ export function DocumentsPage() {
             notes: form.notes,
           })
             .then(() => {
+              notesDraft.commit("");
               setForm(EMPTY);
+              setNotesPersisted("");
               setNotice("保存しました。");
               return reload();
             })
@@ -118,6 +132,7 @@ export function DocumentsPage() {
           <span>備考</span>
           <AutosizeTextarea value={form.notes} onChange={(notes) => setForm((current) => ({ ...current, notes }))} />
           <FieldMic value={form.notes} onChange={(notes) => setForm((current) => ({ ...current, notes }))} />
+          <DraftRestored active={notesDraft.restored} onDiscard={notesDraft.discard} />
         </label>
         {form.id ? (
           <MailSendPanel
@@ -144,7 +159,10 @@ export function DocumentsPage() {
             {form.id ? "更新する" : "追加する"}
           </button>
           {form.id ? (
-            <button className="btn quiet" type="button" onClick={() => setForm(EMPTY)}>
+            <button className="btn quiet" type="button" onClick={() => {
+              setForm(EMPTY);
+              setNotesPersisted("");
+            }}>
               キャンセル
             </button>
           ) : null}
@@ -167,7 +185,10 @@ export function DocumentsPage() {
             </span>
           </div>
           <div className="row-actions">
-            <button className="btn quiet" type="button" onClick={() => setForm({ id: row.id, customerId: row.customerId ?? "", jobId: row.jobId ?? "", title: row.title, docKind: row.docKind, status: row.status, dueOn: row.dueOn ?? "", notes: row.notes })}>
+            <button className="btn quiet" type="button" onClick={() => {
+              setNotesPersisted(row.notes);
+              setForm({ id: row.id, customerId: row.customerId ?? "", jobId: row.jobId ?? "", title: row.title, docKind: row.docKind, status: row.status, dueOn: row.dueOn ?? "", notes: row.notes });
+            }}>
               編集
             </button>
             <label className="btn quiet">

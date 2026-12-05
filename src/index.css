@@ -123,6 +123,8 @@ a { color: var(--yellow); }
 .stack { display: flex; flex-direction: column; gap: 14px; }
 .lead { color: var(--muted); margin-top: 6px; }
 .fine { color: var(--muted); font-size: 0.85rem; }
+.draft-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.draft-note .btn { min-height: 36px; padding: 4px 12px; }
 .meta { color: var(--muted); margin-top: 6px; }
 
 .card {
