@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext.tsx";
+import { DraftRestored, useFieldDraft } from "../components/fieldDraft.tsx";
 import { FieldMic, useVoiceApply } from "../components/VoiceContext.tsx";
 import { AutosizeTextarea, Banner } from "../components/ui.tsx";
 import { listCustomers } from "../lib/api.ts";
@@ -34,16 +36,60 @@ const emptyForm = () => ({
   notes: "",
 });
 
+const emptySurvey = () => ({ visitOn: todayISO(), visitTime: "", attendees: "", notes: "" });
+const emptyExpense = () => ({ spentOn: todayISO(), category: "交通費", amount: "", notes: "" });
+
 export function InquiriesPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
+  const { session } = useAuth();
   const [rows, setRows] = useState<InquiryRow[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [surveys, setSurveys] = useState<SiteSurvey[]>([]);
   const [expenses, setExpenses] = useState<InquiryExpense[]>([]);
   const [form, setForm] = useState(emptyForm);
-  const [survey, setSurvey] = useState({ visitOn: todayISO(), visitTime: "", attendees: "", notes: "" });
-  const [expense, setExpense] = useState({ spentOn: todayISO(), category: "交通費", amount: "", notes: "" });
+  const [survey, setSurvey] = useState(emptySurvey);
+  const [expense, setExpense] = useState(emptyExpense);
+  const [composerFor, setComposerFor] = useState(id);
+  if (composerFor !== id) {
+    setComposerFor(id);
+    setSurvey(emptySurvey());
+    setExpense(emptyExpense());
+  }
+  const composerReady = composerFor === id;
+  const userId = session?.user.id;
+  const detailsDraft = useFieldDraft({
+    userId,
+    scope: "inquiry:new",
+    field: "details",
+    value: form.details,
+    persisted: "",
+    onRestore: (details) => setForm((current) => ({ ...current, details })),
+  });
+  const inquiryNotesDraft = useFieldDraft({
+    userId,
+    scope: "inquiry:new",
+    field: "notes",
+    value: form.notes,
+    persisted: "",
+    onRestore: (notes) => setForm((current) => ({ ...current, notes })),
+  });
+  const surveyDraft = useFieldDraft({
+    userId,
+    scope: id ? `inquiry:${id}:survey` : "inquiry:survey:idle",
+    field: "notes",
+    value: composerReady ? survey.notes : "",
+    persisted: id && composerReady ? "" : null,
+    onRestore: (notes) => setSurvey((current) => ({ ...current, notes })),
+  });
+  const expenseDraft = useFieldDraft({
+    userId,
+    scope: id ? `inquiry:${id}:expense` : "inquiry:expense:idle",
+    field: "notes",
+    value: composerReady ? expense.notes : "",
+    persisted: id && composerReady ? "" : null,
+    onRestore: (notes) => setExpense((current) => ({ ...current, notes })),
+  });
   const [statusFilter, setStatusFilter] = useState("");
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
@@ -99,6 +145,8 @@ export function InquiriesPage() {
     setError("");
     try {
       const created = await createInquiry(form);
+      detailsDraft.commit("");
+      inquiryNotesDraft.commit("");
       setForm(emptyForm());
       setNotice("案件を受付で保存しました。見積や送信はしていません。");
       navigate(`/inquiries/${created}`);
@@ -112,7 +160,8 @@ export function InquiriesPage() {
     setError("");
     try {
       await addSiteSurvey({ inquiryId: id, ...survey });
-      setSurvey({ visitOn: todayISO(), visitTime: "", attendees: "", notes: "" });
+      surveyDraft.commit("");
+      setSurvey(emptySurvey());
       setNotice("現地調査を追加しました。");
       await reload();
     } catch (caught) {
@@ -130,7 +179,8 @@ export function InquiriesPage() {
     setError("");
     try {
       await addInquiryExpense({ inquiryId: id, spentOn: expense.spentOn, category: expense.category, amount, notes: expense.notes });
-      setExpense({ spentOn: todayISO(), category: "交通費", amount: "", notes: "" });
+      expenseDraft.commit("");
+      setExpense(emptyExpense());
       setNotice("経費を追加しました。");
       await reload();
     } catch (caught) {
@@ -248,6 +298,7 @@ export function InquiriesPage() {
               <AutosizeTextarea value={survey.notes} onChange={(notes) => setSurvey((value) => ({ ...value, notes }))} />
             </label>
             <FieldMic value={survey.notes} onChange={(notes) => setSurvey((value) => ({ ...value, notes }))} />
+            <DraftRestored active={surveyDraft.restored} onDiscard={surveyDraft.discard} />
             <button className="btn" type="button" onClick={() => void saveSurvey()}>
               調査を追加
             </button>
@@ -287,6 +338,7 @@ export function InquiriesPage() {
               <AutosizeTextarea value={expense.notes} onChange={(notes) => setExpense((value) => ({ ...value, notes }))} />
             </label>
             <FieldMic value={expense.notes} onChange={(notes) => setExpense((value) => ({ ...value, notes }))} />
+            <DraftRestored active={expenseDraft.restored} onDiscard={expenseDraft.discard} />
             <button className="btn" type="button" onClick={() => void saveExpense()}>
               経費を追加
             </button>
@@ -350,6 +402,7 @@ export function InquiriesPage() {
               <AutosizeTextarea value={form.details} onChange={(details) => setForm((value) => ({ ...value, details }))} />
             </label>
             <FieldMic value={form.details} onChange={(details) => setForm((value) => ({ ...value, details }))} />
+            <DraftRestored active={detailsDraft.restored} onDiscard={detailsDraft.discard} />
             <label className="field">
               <span>経路</span>
               <input list="inquiry-sources" value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} />
@@ -364,6 +417,7 @@ export function InquiriesPage() {
               <AutosizeTextarea value={form.notes} onChange={(notes) => setForm((value) => ({ ...value, notes }))} />
             </label>
             <FieldMic value={form.notes} onChange={(notes) => setForm((value) => ({ ...value, notes }))} />
+            <DraftRestored active={inquiryNotesDraft.restored} onDiscard={inquiryNotesDraft.discard} />
             <button className="btn" type="submit">
               受付として保存
             </button>

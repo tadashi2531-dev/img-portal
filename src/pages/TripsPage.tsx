@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext.tsx";
 import { FictionNote } from "../components/FictionNote.tsx";
+import { DraftRestored, useFieldDraft } from "../components/fieldDraft.tsx";
 import { FieldMic } from "../components/VoiceContext.tsx";
 import { AutosizeTextarea, Banner } from "../components/ui.tsx";
 import { toMessage } from "../lib/errors.ts";
@@ -74,20 +76,44 @@ function TripList() {
 
 function TripEditor({ id }: { id: string }) {
   const navigate = useNavigate();
+  const { session } = useAuth();
   const [trip, setTrip] = useState<TripDetail | null>(null);
+  const [travelPersisted, setTravelPersisted] = useState<string | null>(null);
+  const [notesPersisted, setNotesPersisted] = useState<string | null>(null);
   const [jobs, setJobs] = useState<{ id: string; title: string; address: string }[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
+    setTravelPersisted(null);
+    setNotesPersisted(null);
     void Promise.all([getTrip(id), listJobs()])
       .then(([detail, jobRows]) => {
         setTrip(detail);
+        setTravelPersisted(detail ? detail.travelNotes : null);
+        setNotesPersisted(detail ? detail.notes : null);
         setJobs(jobRows);
         if (!detail) setError("出張が見つかりません。");
       })
       .catch((caught: unknown) => setError(toMessage(caught)));
   }, [id]);
+
+  const travelDraft = useFieldDraft({
+    userId: session?.user.id,
+    scope: `trip:${id}`,
+    field: "travel",
+    value: trip?.travelNotes ?? "",
+    persisted: travelPersisted,
+    onRestore: (travelNotes) => setTrip((current) => (current ? { ...current, travelNotes } : current)),
+  });
+  const notesDraft = useFieldDraft({
+    userId: session?.user.id,
+    scope: `trip:${id}`,
+    field: "notes",
+    value: trip?.notes ?? "",
+    persisted: notesPersisted,
+    onRestore: (notes) => setTrip((current) => (current ? { ...current, notes } : current)),
+  });
 
   if (!trip) return error ? <Banner tone="error">{error}</Banner> : <p className="fine">読み込み中…</p>;
 
@@ -180,11 +206,13 @@ function TripEditor({ id }: { id: string }) {
           <span>移動メモ</span>
           <AutosizeTextarea value={trip.travelNotes} onChange={(travelNotes) => patch({ travelNotes })} />
           <FieldMic value={trip.travelNotes} onChange={(travelNotes) => patch({ travelNotes })} />
+          <DraftRestored active={travelDraft.restored} onDiscard={travelDraft.discard} />
         </label>
         <label className="field">
           <span>備考</span>
           <AutosizeTextarea value={trip.notes} onChange={(notes) => patch({ notes })} />
           <FieldMic value={trip.notes} onChange={(notes) => patch({ notes })} />
+          <DraftRestored active={notesDraft.restored} onDiscard={notesDraft.discard} />
         </label>
       </section>
       <section className="card stack">
@@ -225,7 +253,13 @@ function TripEditor({ id }: { id: string }) {
           type="button"
           onClick={() =>
             void saveTrip(trip)
-              .then(() => setNotice("保存しました。"))
+              .then(() => {
+                travelDraft.commit(trip.travelNotes);
+                notesDraft.commit(trip.notes);
+                setTravelPersisted(trip.travelNotes);
+                setNotesPersisted(trip.notes);
+                setNotice("保存しました。");
+              })
               .catch((caught: unknown) => setError(toMessage(caught)))
           }
         >
@@ -251,7 +285,11 @@ function TripEditor({ id }: { id: string }) {
           onClick={() => {
             if (!window.confirm("この出張を削除しますか？")) return;
             void deleteTrip(trip.id)
-              .then(() => navigate("/trips"))
+              .then(() => {
+                travelDraft.commit("");
+                notesDraft.commit("");
+                navigate("/trips");
+              })
               .catch((caught: unknown) => setError(toMessage(caught)));
           }}
         >

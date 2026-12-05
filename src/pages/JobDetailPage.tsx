@@ -1,8 +1,11 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext.tsx";
 import { FictionNote } from "../components/FictionNote.tsx";
+import { DraftRestored, useFieldDraft } from "../components/fieldDraft.tsx";
 import { FieldMic, useVoiceApply } from "../components/VoiceContext.tsx";
 import { AutosizeTextarea, Banner } from "../components/ui.tsx";
+import { commitFieldDraft } from "../lib/fieldDraftStore.ts";
 import { appendDictation } from "../lib/speech.ts";
 import { listCustomers } from "../lib/api.ts";
 import { toMessage } from "../lib/errors.ts";
@@ -12,10 +15,23 @@ import { fetchDailyWeather, geocodePlace, type DayWeather } from "../lib/weather
 import { COST_CATEGORIES, JOB_PHASES, PHASE_LABEL, type JobCost, type JobDay, type JobDetail, type JobPhase } from "../lib/portalTypes.ts";
 import type { Customer } from "../lib/types.ts";
 
+function dayDraftScope(jobId: string, days: JobDay[], index: number): string {
+  const day = days[index];
+  if (day?.id) return `job-day:${day.id}`;
+  let unsaved = 0;
+  for (let cursor = 0; cursor < index; cursor += 1) {
+    if (!days[cursor]?.id) unsaved += 1;
+  }
+  return `job:${jobId}:day:new:${unsaved}`;
+}
+
 export function JobDetailPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
+  const { session } = useAuth();
   const [job, setJob] = useState<JobDetail | null>(null);
+  const [notesPersisted, setNotesPersisted] = useState<string | null>(null);
+  const [daySaved, setDaySaved] = useState<Record<string, string> | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [linked, setLinked] = useState<{ id: string; estimateNo: string; title: string; total: number }[]>([]);
   const [choices, setChoices] = useState<{ id: string; label: string }[]>([]);
@@ -34,6 +50,8 @@ export function JobDetailPage() {
       listEstimateChoices(),
     ]);
     setJob(detail);
+    setNotesPersisted(detail ? detail.notes : null);
+    setDaySaved(detail ? snapshotDayDrafts(detail) : null);
     setCustomers(customerRows);
     setLinked(estimateRows);
     setChoices(allEstimates);
@@ -89,6 +107,15 @@ export function JobDetailPage() {
     setNotice("聞き取りをメモに足しました。保存はしていません。");
   });
 
+  const notesDraft = useFieldDraft({
+    userId: session?.user.id,
+    scope: `job:${id}`,
+    field: "notes",
+    value: job?.notes ?? "",
+    persisted: notesPersisted,
+    onRestore: (notes) => setJob((current) => (current ? { ...current, notes } : current)),
+  });
+
   if (!job) return error ? <Banner tone="error">{error}</Banner> : <p className="fine">読み込み中…</p>;
 
   function patch(partial: Partial<JobDetail>) {
@@ -101,6 +128,11 @@ export function JobDetailPage() {
     setError("");
     try {
       await saveJob(job);
+      commitFieldDraft(session?.user.id, `job:${job.id}`, "notes", job.notes);
+      job.days.forEach((day, index) => {
+        commitFieldDraft(session?.user.id, dayDraftScope(job.id, job.days, index), "work", day.workContent);
+      });
+      notesDraft.commit(job.notes);
       setNotice("保存しました。");
       await load();
     } catch (caught) {
@@ -188,6 +220,7 @@ export function JobDetailPage() {
           <AutosizeTextarea value={job.notes} onChange={(notes) => patch({ notes })} />
         </label>
         <FieldMic value={job.notes} onChange={(notes) => patch({ notes })} />
+        <DraftRestored active={notesDraft.restored} onDiscard={notesDraft.discard} />
       </section>
       <section className="card stack">
         <h2>日別工程</h2>
@@ -202,11 +235,13 @@ export function JobDetailPage() {
                 <span>時間</span>
                 <input inputMode="decimal" value={day.hours} onChange={(event) => patchDay(index, { hours: event.target.value })} />
               </label>
-              <label className="field">
-                <span>作業内容</span>
-                <AutosizeTextarea value={day.workContent} onChange={(workContent) => patchDay(index, { workContent })} />
-              </label>
-              <FieldMic value={day.workContent} onChange={(workContent) => patchDay(index, { workContent })} />
+              <DayWorkFields
+                userId={session?.user.id}
+                scope={dayDraftScope(job.id, job.days, index)}
+                day={day}
+                persisted={daySaved ? (daySaved[dayDraftScope(job.id, job.days, index)] ?? "") : null}
+                onChange={(workContent) => patchDay(index, { workContent })}
+              />
               <label className="field">
                 <span>塗料</span>
                 <input value={day.paint} onChange={(event) => patchDay(index, { paint: event.target.value })} />
@@ -313,7 +348,14 @@ export function JobDetailPage() {
           onClick={() => {
             if (!window.confirm("この案件を削除しますか？工程・原価・写真も消えます。")) return;
             void deleteJob(job.id)
-              .then(() => navigate("/jobs"))
+              .then(() => {
+                commitFieldDraft(session?.user.id, `job:${job.id}`, "notes", "");
+                job.days.forEach((_, index) => {
+                  commitFieldDraft(session?.user.id, dayDraftScope(job.id, job.days, index), "work", "");
+                });
+                notesDraft.commit("");
+                navigate("/jobs");
+              })
               .catch((caught: unknown) => setError(toMessage(caught)));
           }}
         >
@@ -332,6 +374,47 @@ export function JobDetailPage() {
     if (!job) return;
     patch({ costs: job.costs.map((cost, costIndex) => (costIndex === index ? { ...cost, ...partial } : cost)) });
   }
+}
+
+function snapshotDayDrafts(detail: JobDetail): Record<string, string> {
+  const saved: Record<string, string> = {};
+  detail.days.forEach((day, index) => {
+    saved[dayDraftScope(detail.id, detail.days, index)] = day.workContent;
+  });
+  return saved;
+}
+
+function DayWorkFields({
+  userId,
+  scope,
+  day,
+  persisted,
+  onChange,
+}: {
+  userId: string | undefined;
+  scope: string;
+  day: JobDay;
+  persisted: string | null;
+  onChange: (workContent: string) => void;
+}) {
+  const draft = useFieldDraft({
+    userId,
+    scope,
+    field: "work",
+    value: day.workContent,
+    persisted,
+    onRestore: onChange,
+  });
+  return (
+    <>
+      <label className="field">
+        <span>作業内容</span>
+        <AutosizeTextarea value={day.workContent} onChange={onChange} />
+      </label>
+      <FieldMic value={day.workContent} onChange={onChange} />
+      <DraftRestored active={draft.restored} onDiscard={draft.discard} />
+    </>
+  );
 }
 
 function WeatherLine({ weather }: { weather: DayWeather | undefined }) {

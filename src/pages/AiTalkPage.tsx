@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext.tsx";
+import { DraftRestored, useFieldDraft } from "../components/fieldDraft.tsx";
 import { useFieldDictation, useVoiceApply } from "../components/VoiceContext.tsx";
 import { AutosizeTextarea, Banner } from "../components/ui.tsx";
 import { toMessage } from "../lib/errors.ts";
@@ -21,7 +23,16 @@ function linkHref(link: AiLink): string {
 }
 
 export function AiTalkPage() {
+  const { session } = useAuth();
   const [draft, setDraft] = useState("");
+  const draftStore = useFieldDraft({
+    userId: session?.user.id,
+    scope: "ai-talk",
+    field: "draft",
+    value: draft,
+    persisted: "",
+    onRestore: setDraft,
+  });
   const [rows, setRows] = useState<AiInboxItem[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -59,6 +70,7 @@ export function AiTalkPage() {
     setError("");
     try {
       await sendAiInbox(text);
+      draftStore.commit("");
       setDraft("");
       setNotice("受け付けました。AIが各欄の下書きへ振り分けます。メールは送りません。");
       await reload();
@@ -92,6 +104,7 @@ export function AiTalkPage() {
           <span>話した内容</span>
           <AutosizeTextarea rows={5} value={draft} placeholder="ここに話すか、入力します" onChange={setDraft} />
         </label>
+        <DraftRestored active={draftStore.restored} onDiscard={draftStore.discard} />
         <button className="btn" type="button" disabled={sending || !draft.trim()} onClick={() => void send()}>
           {sending ? "送信中…" : "AIに送る"}
         </button>

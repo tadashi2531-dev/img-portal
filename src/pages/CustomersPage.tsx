@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useAuth } from "../auth/AuthContext.tsx";
+import { DraftRestored, useFieldDraft } from "../components/fieldDraft.tsx";
 import { FieldMic } from "../components/VoiceContext.tsx";
 import { Banner, TextArea, TextField } from "../components/ui.tsx";
 import { deleteCustomer, listCustomers, saveCustomer } from "../lib/api.ts";
@@ -8,8 +10,18 @@ import type { Customer } from "../lib/types.ts";
 const EMPTY = { id: "", name: "", contact: "", address: "", notes: "" };
 
 export function CustomersPage() {
+  const { session } = useAuth();
   const [rows, setRows] = useState<Customer[]>([]);
   const [form, setForm] = useState(EMPTY);
+  const [notesPersisted, setNotesPersisted] = useState("");
+  const notesDraft = useFieldDraft({
+    userId: session?.user.id,
+    scope: form.id ? `customer:${form.id}` : "customer:new",
+    field: "notes",
+    value: form.notes,
+    persisted: notesPersisted,
+    onRestore: (notes) => setForm((current) => ({ ...current, notes })),
+  });
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -54,7 +66,9 @@ export function CustomersPage() {
         address: form.address,
         notes: form.notes,
       });
+      notesDraft.commit("");
       setForm(EMPTY);
+      setNotesPersisted("");
       setNotice(form.id ? "得意先を更新しました。" : "得意先を登録しました。");
       await reload();
     } catch (caught) {
@@ -71,7 +85,11 @@ export function CustomersPage() {
     try {
       await deleteCustomer(row.id);
       setRows((current) => current.filter((item) => item.id !== row.id));
-      if (form.id === row.id) setForm(EMPTY);
+      if (form.id === row.id) {
+        notesDraft.commit("");
+        setForm(EMPTY);
+        setNotesPersisted("");
+      }
       setNotice(`${row.name} を削除しました。`);
     } catch (caught) {
       setError(toMessage(caught));
@@ -99,12 +117,16 @@ export function CustomersPage() {
         <TextField label="住所" value={form.address} onChange={(address) => patch({ address })} />
         <TextArea label="備考" value={form.notes} onChange={(notes) => patch({ notes })} />
         <FieldMic value={form.notes} onChange={(notes) => patch({ notes })} />
+        <DraftRestored active={notesDraft.restored} onDiscard={notesDraft.discard} />
         <div className="row-actions">
           <button className="btn" type="submit" disabled={saving}>
             {saving ? "保存中…" : form.id ? "更新する" : "登録する"}
           </button>
           {form.id ? (
-            <button className="btn quiet" type="button" onClick={() => setForm(EMPTY)}>
+            <button className="btn quiet" type="button" onClick={() => {
+              setForm(EMPTY);
+              setNotesPersisted("");
+            }}>
               キャンセル
             </button>
           ) : null}
@@ -126,7 +148,10 @@ export function CustomersPage() {
           </p>
           {row.notes ? <p className="meta">{row.notes}</p> : null}
           <div className="row-actions">
-            <button className="btn quiet" type="button" onClick={() => setForm(row)}>
+            <button className="btn quiet" type="button" onClick={() => {
+              setNotesPersisted(row.notes);
+              setForm(row);
+            }}>
               編集
             </button>
             <button className="btn danger" type="button" onClick={() => void remove(row)}>

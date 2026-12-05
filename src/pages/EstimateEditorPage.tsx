@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext.tsx";
+import { DraftRestored, useFieldDraft } from "../components/fieldDraft.tsx";
 import { StatusPill } from "../components/StatusPill.tsx";
 import { primaryEmail, useCompany } from "../components/CompanyContext.tsx";
 import { MailSendPanel } from "../components/MailSendPanel.tsx";
@@ -169,6 +171,7 @@ export function EstimateEditorPage() {
   const state = (location.state ?? null) as LocationState;
   const { setDirty } = useUnsaved();
   const { settings } = useCompany();
+  const { session } = useAuth();
   useVoiceApply(({ transcript, intent }) => {
     if (intent.kind === "estimate" && intent.keyword) patch({ title: intent.keyword });
     else if (intent.kind === "text" && transcript) {
@@ -179,7 +182,17 @@ export function EstimateEditorPage() {
   const mailRef = useRef<HTMLDivElement>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [form, setForm] = useState<EstimateForm>(() => emptyForm());
+  const [notesPersisted, setNotesPersisted] = useState<string | null>(null);
   const [baseline, setBaseline] = useState("");
+  const notesDraft = useFieldDraft({
+    userId: session?.user.id,
+    scope: id ? `estimate:${id}` : "estimate:new",
+    field: "notes",
+    value: form.notes,
+    persisted: notesPersisted,
+    allowRestore: !state?.duplicatedFrom,
+    onRestore: (notes) => setForm((current) => ({ ...current, notes })),
+  });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -210,6 +223,7 @@ export function EstimateEditorPage() {
     async function load() {
       setLoading(true);
       setError("");
+      setNotesPersisted(null);
       try {
         const loadedCustomers = await listCustomers();
         if (!active) return;
@@ -219,6 +233,7 @@ export function EstimateEditorPage() {
           if (!active) return;
           const next = emptyForm(estimateNo);
           setForm(next);
+          setNotesPersisted(next.notes);
           setBaseline(JSON.stringify(next));
           setNotice("");
         } else {
@@ -230,6 +245,7 @@ export function EstimateEditorPage() {
           } else {
             const next = fromDetail(detail);
             setForm(next);
+            setNotesPersisted(next.notes);
             setBaseline(JSON.stringify(next));
             if (state?.duplicatedFrom) {
               setNotice(
@@ -360,9 +376,11 @@ export function EstimateEditorPage() {
       const fresh = await getEstimate(savedId);
       const loadedCustomers = await listCustomers();
       setCustomers(loadedCustomers);
+      notesDraft.commit(fresh?.notes ?? form.notes);
       if (fresh) {
         const next = fromDetail(fresh);
         setForm(next);
+        setNotesPersisted(next.notes);
         setBaseline(JSON.stringify(next));
       }
       if (!id) {
@@ -534,6 +552,7 @@ export function EstimateEditorPage() {
         )}
         <TextArea label="備考" value={form.notes} onChange={(notes) => patch({ notes })} />
         <FieldMic value={form.notes} onChange={(notes) => patch({ notes })} />
+        <DraftRestored active={notesDraft.restored} onDiscard={notesDraft.discard} />
       </section>
 
       <section className="card stack">

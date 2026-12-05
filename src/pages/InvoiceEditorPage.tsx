@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext.tsx";
 import { primaryEmail, useCompany } from "../components/CompanyContext.tsx";
+import { DraftRestored, useFieldDraft } from "../components/fieldDraft.tsx";
 import { FictionNote } from "../components/FictionNote.tsx";
 import { MailSendPanel } from "../components/MailSendPanel.tsx";
 import { FieldMic } from "../components/VoiceContext.tsx";
@@ -18,7 +20,9 @@ export function InvoiceEditorPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const { settings } = useCompany();
+  const { session } = useAuth();
   const [invoice, setInvoice] = useState<InvoiceDetail | null>(null);
+  const [notesPersisted, setNotesPersisted] = useState<string | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [jobs, setJobs] = useState<{ id: string; title: string }[]>([]);
   const [taxPercent, setTaxPercent] = useState("10");
@@ -28,9 +32,11 @@ export function InvoiceEditorPage() {
   const [copied, setCopied] = useState("");
 
   useEffect(() => {
+    setNotesPersisted(null);
     void Promise.all([getInvoice(id), listCustomers(), listJobs()])
       .then(([detail, customerRows, jobRows]) => {
         setInvoice(detail);
+        setNotesPersisted(detail ? detail.notes : null);
         setCustomers(customerRows);
         setJobs(jobRows);
         if (detail) setTaxPercent(rateToPercentInput(detail.taxRate || 0.1));
@@ -38,6 +44,15 @@ export function InvoiceEditorPage() {
       })
       .catch((caught: unknown) => setError(toMessage(caught)));
   }, [id]);
+
+  const notesDraft = useFieldDraft({
+    userId: session?.user.id,
+    scope: `invoice:${id}`,
+    field: "notes",
+    value: invoice?.notes ?? "",
+    persisted: notesPersisted,
+    onRestore: (notes) => setInvoice((current) => (current ? { ...current, notes } : current)),
+  });
 
   const preview = useMemo(() => {
     const percent = parsePercent(taxPercent);
@@ -136,7 +151,11 @@ export function InvoiceEditorPage() {
         lines: preview.lines,
       });
       const fresh = await getInvoice(invoice.id);
-      if (fresh) setInvoice(fresh);
+      notesDraft.commit(fresh?.notes ?? invoice.notes);
+      if (fresh) {
+        setInvoice(fresh);
+        setNotesPersisted(fresh.notes);
+      }
       setNotice("保存しました。");
       setError("");
     } catch (caught) {
@@ -213,6 +232,7 @@ export function InvoiceEditorPage() {
           <span>備考</span>
           <AutosizeTextarea value={invoice.notes} onChange={(notes) => patch({ notes })} />
           <FieldMic value={invoice.notes} onChange={(notes) => patch({ notes })} />
+          <DraftRestored active={notesDraft.restored} onDiscard={notesDraft.discard} />
         </label>
       </section>
       <section className="card stack">
