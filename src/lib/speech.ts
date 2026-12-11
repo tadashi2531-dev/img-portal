@@ -13,10 +13,33 @@ export type SpeechRecognitionLike = {
   interimResults: boolean;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
+  onstart: (() => void) | null;
+  onaudiostart: (() => void) | null;
   onresult: ((event: { resultIndex: number; results: ArrayLike<SpeechResult> }) => void) | null;
   onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
 };
+
+export const SPEECH_UNSUPPORTED = "このブラウザは音声入力に対応していません。Chrome または iPhone の Safari で開いてください。";
+
+export function speechErrorMessage(code: string): string {
+  switch (code) {
+    case "not-allowed":
+    case "service-not-allowed":
+      return "マイクの使用が許可されていません。アドレスバーのマイク許可を確認して、もう一度押してください。";
+    case "audio-capture":
+      return "マイクが見つかりません。接続と、他のアプリがマイクを使っていないかを確認してください。";
+    case "network":
+      return "音声認識にネット接続が必要です。接続を確認して、もう一度押してください。";
+    case "no-speech":
+      return "声が聞き取れませんでした。マイクに向かってもう一度話してください。";
+    case "language-not-supported":
+      return "このブラウザは日本語の音声認識に対応していません。";
+    default:
+      return "音声認識を開始できませんでした。もう一度マイクを押してください。";
+  }
+}
 
 export function speechRecognitionCtor(): RecognitionCtor | null {
   if (typeof window === "undefined") return null;

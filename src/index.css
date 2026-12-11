@@ -352,6 +352,32 @@ a.btn { text-decoration: none; }
   font-weight: 800;
   box-shadow: 0 0 0 4px var(--yellow);
 }
+.mic-hero.live { background: #ef4444; color: #fff; box-shadow: 0 0 0 4px #ef4444; }
+.mic-error { color: var(--danger); font-weight: 700; margin: 0; }
+.mic-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--yellow);
+  font-weight: 800;
+}
+.mic-live::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #ef4444;
+  flex: 0 0 auto;
+}
+.field-mic.live .btn,
+.voice-bar.live .btn { border-color: #ef4444; }
+@media (prefers-reduced-motion: no-preference) {
+  .mic-live::before { animation: mic-pulse 1.2s ease-out infinite; }
+}
+@keyframes mic-pulse {
+  70% { box-shadow: 0 0 0 8px transparent; }
+}
 .ai-talk .field, .ai-talk .btn { width: 100%; text-align: left; }
 .ai-talk .btn { text-align: center; }
 .field-mic { display: flex; flex-direction: column; gap: 6px; }
