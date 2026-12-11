@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext.tsx";
 import { DraftRestored, useFieldDraft } from "../components/fieldDraft.tsx";
-import { useFieldDictation, useVoiceApply } from "../components/VoiceContext.tsx";
+import { MicMessages, useFieldDictation, useVoiceApply } from "../components/VoiceContext.tsx";
 import { AutosizeTextarea, Banner } from "../components/ui.tsx";
 import { toMessage } from "../lib/errors.ts";
 import { appendDictation } from "../lib/speech.ts";
@@ -90,16 +90,13 @@ export function AiTalkPage() {
       {error ? <Banner tone="error">{error}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
       <section className="card stack ai-talk">
-        <button type="button" className="mic-hero" disabled={!dictation.supported} onClick={dictation.toggle}>
-          {dictation.listening ? "停止" : "マイク"}
+        <button type="button" className={dictation.listening ? "mic-hero live" : "mic-hero"} disabled={!dictation.supported} aria-pressed={dictation.listening} onClick={dictation.toggle}>
+          {dictation.listening ? "停止" : dictation.starting ? "準備中" : "マイク"}
         </button>
-        {dictation.supported ? (
+        <MicMessages listening={dictation.listening} starting={dictation.starting} blocked={dictation.blocked} interim={dictation.interim} supported={dictation.supported} />
+        {dictation.supported && !dictation.listening && !dictation.starting ? (
           <p className="fine">停止するまで聞き続け、文章は下に足します。直してから「AIに送る」を押してください。</p>
-        ) : (
-          <p className="fine">このブラウザは音声入力に対応していません。文章は入力できます。iPhone の Safari ではマイクが使えます。</p>
-        )}
-        {dictation.blocked ? <p className="fine">{dictation.blocked}</p> : null}
-        {dictation.interim ? <p className="fine">聞き取り中: {dictation.interim}</p> : null}
+        ) : null}
         <label className="field">
           <span>話した内容</span>
           <AutosizeTextarea rows={5} value={draft} placeholder="ここに話すか、入力します" onChange={setDraft} />
