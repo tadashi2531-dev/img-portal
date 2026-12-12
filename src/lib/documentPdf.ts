@@ -135,3 +135,126 @@ function jpegToPdf(jpeg: Uint8Array, pixelWidth: number, pixelHeight: number): U
   }
   return output;
 }
+
+export type QuotePdfInput = {
+  customerName: string;
+  expiryLabel: string;
+  total: number;
+  estimateNo: string;
+  issueDateLabel: string;
+  companyName: string;
+  companyLines: string[];
+  rows: { rowType: string; name: string; quantityLabel: string; priceLabel: string; amountLabel: string }[];
+  gross: number;
+  discount: number;
+  net: number;
+  tax: number;
+  taxPercentLabel: string;
+  notes: string;
+  notesRed: boolean;
+};
+
+export async function renderQuotePdf(input: QuotePdfInput): Promise<Uint8Array> {
+  const width = 794;
+  const height = 1123;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("PDFを描けませんでした。");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = "#3C81BA";
+  context.fillRect(36, 28, width - 72, 46);
+  context.fillStyle = "#ffffff";
+  context.font = "bold 28px sans-serif";
+  context.textAlign = "center";
+  context.fillText("見 積 書", width / 2, 60);
+  context.textAlign = "left";
+  context.fillStyle = "#111111";
+  context.font = "bold 20px sans-serif";
+  context.fillText(`${input.customerName || "　　　　"} 様`, 40, 110);
+  context.strokeStyle = "#111111";
+  context.beginPath();
+  context.moveTo(40, 116);
+  context.lineTo(280, 116);
+  context.stroke();
+  context.font = "14px sans-serif";
+  context.fillText("下記の通りお見積り申し上げます。", 40, 142);
+  context.fillText(`＜有効期限＞ ${input.expiryLabel}`, 40, 164);
+  context.fillStyle = "#436784";
+  context.fillRect(40, 180, 360, 46);
+  context.fillStyle = "#ffffff";
+  context.font = "14px sans-serif";
+  context.fillText("お見積金額（税込）", 52, 200);
+  context.font = "bold 22px sans-serif";
+  context.textAlign = "right";
+  context.fillText(`${Math.round(input.total).toLocaleString("ja-JP")} 円`, 388, 214);
+  context.textAlign = "left";
+  context.fillStyle = "#111111";
+  context.font = "13px sans-serif";
+  context.fillText(`No. ${input.estimateNo}`, 430, 110);
+  context.fillText(`発行日 ${input.issueDateLabel}`, 430, 130);
+  context.font = "bold 14px sans-serif";
+  context.fillText(input.companyName, 450, 160);
+  context.font = "12px sans-serif";
+  input.companyLines.slice(0, 4).forEach((line, index) => context.fillText(line, 450, 180 + index * 16));
+  context.strokeStyle = "#c0392b";
+  context.lineWidth = 2;
+  context.strokeRect(640, 150, 70, 70);
+  context.fillStyle = "#c0392b";
+  context.font = "bold 14px sans-serif";
+  context.fillText(input.companyName.slice(0, 4), 648, 190);
+  let y = 250;
+  const columns = [40, 430, 520, 640];
+  context.fillStyle = "#0F546C";
+  context.fillRect(36, y, width - 72, 26);
+  context.fillStyle = "#12BABE";
+  context.fillRect(36, y, width - 72, 3);
+  context.fillStyle = "#ffffff";
+  context.font = "bold 13px sans-serif";
+  ["商品名", "数量", "単価", "金額"].forEach((label, index) => context.fillText(label, columns[index] ?? 40, y + 18));
+  y += 26;
+  const body = input.rows.slice(0, 12);
+  body.forEach((row, index) => {
+    context.fillStyle = index % 2 === 0 ? "#ffffff" : "#D7E5F2";
+    context.fillRect(36, y, width - 72, 28);
+    context.fillStyle = "#111111";
+    context.font = "13px sans-serif";
+    if (row.rowType === "item") {
+      context.fillText(row.name.slice(0, 28), columns[0] ?? 40, y + 18);
+      context.fillText(row.quantityLabel, columns[1] ?? 430, y + 18);
+      context.fillText(row.priceLabel, columns[2] ?? 520, y + 18);
+      context.fillText(row.amountLabel, columns[3] ?? 640, y + 18);
+    } else {
+      context.fillText(row.name.slice(0, 42), 44, y + 18);
+    }
+    y += 28;
+  });
+  const sums: [string, string][] = [
+    ["小計", Math.round(input.gross).toLocaleString("ja-JP")],
+    ["調整値引", input.discount > 0 ? `▲${Math.round(input.discount).toLocaleString("ja-JP")}` : "0"],
+    ["値引後小計", Math.round(input.net).toLocaleString("ja-JP")],
+  ];
+  for (const [label, value] of sums) {
+    context.fillStyle = "#D7E5F2";
+    context.fillRect(36, y, width - 72, 24);
+    context.fillStyle = "#111111";
+    context.fillText(label, 44, y + 16);
+    context.fillText(value, 640, y + 16);
+    y += 24;
+  }
+  y += 10;
+  context.strokeRect(430, y, 320, 72);
+  context.fillText(`小計 ${Math.round(input.net).toLocaleString("ja-JP")}`, 444, y + 20);
+  context.fillText(`消費税【${input.taxPercentLabel}】 ${Math.round(input.tax).toLocaleString("ja-JP")}`, 444, y + 42);
+  context.font = "bold 14px sans-serif";
+  context.fillText(`合計 ${Math.round(input.total).toLocaleString("ja-JP")}`, 444, y + 64);
+  y += 90;
+  context.fillStyle = input.notesRed ? "#c0392b" : "#111111";
+  context.font = "13px sans-serif";
+  context.fillText(`備考 ${input.notes.slice(0, 80) || ""}`, 40, y);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+  if (!blob) throw new Error("PDFを描けませんでした。");
+  return jpegToPdf(new Uint8Array(await blob.arrayBuffer()), width, height);
+}

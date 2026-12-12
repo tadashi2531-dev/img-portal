@@ -1,5 +1,7 @@
+import { isBranchKey } from "./branches.ts";
 import { AppError } from "./errors.ts";
-import { addDaysISO, asNumber, lineAmount, normalizeQuantity, percentToRate, summarize, todayISO } from "./money.ts";
+import { addDaysISO, asNumber, lineAmount, normalizeQuantity, percentToRate, todayISO } from "./money.ts";
+import { isRowType, quoteTotals, type RowType } from "./quoteMath.ts";
 import { supabase } from "./supabase.ts";
 import {
   isEstimateStatus,
@@ -44,6 +46,7 @@ function mapItem(row: Raw): EstimateItem {
   return {
     id: text(row.id),
     sort: asNumber(row.sort),
+    rowType: isRowType(row.row_type) ? row.row_type : "item",
     itemName: text(row.item_name),
     spec: text(row.spec),
     quantity: asNumber(row.quantity),
@@ -80,6 +83,10 @@ function mapDetail(row: Raw): EstimateDetail {
     subtotal: asNumber(row.subtotal),
     taxRate: asNumber(row.tax_rate),
     tax: asNumber(row.tax),
+    discountAmount: asNumber(row.discount_amount),
+    branchKey: isBranchKey(row.branch_key) ? row.branch_key : "shimane",
+    expiryText: text(row.expiry_text),
+    costSheet: row.cost_sheet ?? {},
     items,
   };
 }
@@ -135,7 +142,7 @@ export async function getEstimate(id: string): Promise<EstimateDetail | null> {
   const { data, error } = await supabase
     .from("estimates")
     .select(
-      "id, estimate_no, customer_id, site_name, title, issue_date, valid_until, status, notes, subtotal, tax_rate, tax, total, customers(name), estimate_items(id, sort, item_name, spec, quantity, unit, unit_price, amount)",
+      "id, estimate_no, customer_id, site_name, title, issue_date, valid_until, status, notes, subtotal, tax_rate, tax, total, discount_amount, branch_key, expiry_text, cost_sheet, customers(name), estimate_items(id, sort, row_type, item_name, spec, quantity, unit, unit_price, amount)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -161,6 +168,7 @@ export async function suggestEstimateNo(date = new Date()): Promise<string> {
 
 export type EstimateLineInput = {
   id?: string;
+  rowType?: RowType;
   itemName: string;
   spec: string;
   quantity: number;
@@ -180,6 +188,10 @@ export type EstimateInput = {
   status: EstimateStatus;
   notes: string;
   taxPercent: number;
+  discountAmount?: number;
+  branchKey?: "shimane" | "miyagi";
+  expiryText?: string;
+  costSheet?: unknown;
   lines: EstimateLineInput[];
 };
 
@@ -226,6 +238,7 @@ async function syncItems(estimateId: string, lines: EstimateLineInput[]): Promis
       ...(line.id ? { id: line.id } : {}),
       estimate_id: estimateId,
       sort: index,
+      row_type: line.rowType ?? "item",
       item_name: line.itemName.trim(),
       spec: textOrNull(line.spec),
       quantity,
@@ -259,10 +272,12 @@ export async function saveEstimate(input: EstimateInput): Promise<string> {
     });
   }
   const taxRate = percentToRate(input.taxPercent);
-  const totals = summarize(
-    input.lines.map((line) => ({ quantity: line.quantity, unitPrice: line.unitPrice })),
+  const totals = quoteTotals(
+    input.lines.map((line) => ({ rowType: line.rowType ?? "item", quantity: line.quantity, unitPrice: line.unitPrice })),
+    input.discountAmount ?? 0,
     taxRate,
   );
+  if (totals.net < 0) throw new AppError("調整値引が小計を超えています。");
   const payload = {
     customer_id: customerId,
     site_name: textOrNull(input.siteName),
@@ -271,10 +286,14 @@ export async function saveEstimate(input: EstimateInput): Promise<string> {
     valid_until: textOrNull(input.validUntil),
     status: input.status,
     notes: textOrNull(input.notes),
-    subtotal: totals.subtotal,
+    subtotal: totals.net,
     tax_rate: taxRate,
     tax: totals.tax,
     total: totals.total,
+    discount_amount: totals.discount,
+    branch_key: input.branchKey ?? "shimane",
+    expiry_text: textOrNull(input.expiryText ?? ""),
+    cost_sheet: input.costSheet ?? {},
   };
   let id = input.id;
   if (!id) {
@@ -311,6 +330,10 @@ export async function duplicateEstimate(id: string): Promise<{ id: string; fromN
       tax_rate: source.taxRate,
       tax: source.tax,
       total: source.total,
+      discount_amount: source.discountAmount,
+      branch_key: source.branchKey,
+      expiry_text: textOrNull(source.expiryText),
+      cost_sheet: source.costSheet ?? {},
     },
     await suggestEstimateNo(),
     true,
@@ -320,6 +343,7 @@ export async function duplicateEstimate(id: string): Promise<{ id: string; fromN
       source.items.map((item, index) => ({
         estimate_id: created.id,
         sort: index,
+        row_type: item.rowType,
         item_name: item.itemName,
         spec: textOrNull(item.spec),
         quantity: item.quantity,

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FieldMic, useVoiceApply } from "../components/VoiceContext.tsx";
+import { parseEstimateSpeech } from "../lib/estimateVoice.ts";
 import { Banner } from "../components/ui.tsx";
 import { listCustomers } from "../lib/api.ts";
 import { toMessage } from "../lib/errors.ts";
@@ -38,6 +39,16 @@ export function EstimateReusePage() {
   }, []);
 
   useVoiceApply(({ intent, transcript }) => {
+    const command = parseEstimateSpeech(transcript);
+    if (command.kind === "confirm") {
+      setNotice("候補を確認して、「この見積で下書きを作る」を押すと下書きになります。");
+      if (selected) void createDraft();
+      return;
+    }
+    if (command.kind === "addressee") {
+      setCustomerName(command.name);
+      setCustomerId("");
+    }
     if (intent.kind === "estimate") {
       if (intent.customerName) setCustomerName(intent.customerName);
       if (intent.keyword) setKeyword(intent.keyword);
@@ -47,6 +58,13 @@ export function EstimateReusePage() {
     setKeyword(transcript);
     setNotice("聞き取った文章を検索欄に入れました。保存はしていません。");
   });
+
+  useEffect(() => {
+    const query = keyword.trim();
+    if (query.length < 2) return;
+    const timer = window.setTimeout(() => void search(), 700);
+    return () => window.clearTimeout(timer);
+  }, [keyword]);
 
   async function search() {
     setError("");
@@ -97,7 +115,24 @@ export function EstimateReusePage() {
           <span>検索</span>
           <input value={keyword} placeholder="例: マンション 外壁塗装" onChange={(event) => setKeyword(event.target.value)} />
         </label>
-        <FieldMic separator=" " value={keyword} onChange={setKeyword} />
+        <FieldMic
+          separator=" "
+          value={keyword}
+          onChange={(text) => {
+            const command = parseEstimateSpeech(text);
+            if (command.kind === "confirm") {
+              setNotice("候補のいちばん上で下書きを作ります。送信はしません。");
+              if (selected) void createDraft();
+              return;
+            }
+            if (command.kind === "addressee") {
+              setCustomerName(command.name);
+              setCustomerId("");
+              return;
+            }
+            setKeyword(text);
+          }}
+        />
         <button className="btn" type="button" disabled={busy} onClick={() => void search()}>
           {busy ? "検索中…" : "近い見積を探す"}
         </button>
