@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FieldMic, useVoiceApply } from "../components/VoiceContext.tsx";
 import { Banner } from "../components/ui.tsx";
 import { useCompany } from "../components/CompanyContext.tsx";
+import { BRANCH_LABEL, type BranchKey, type BranchMap } from "../lib/branches.ts";
 import { toMessage } from "../lib/errors.ts";
 import { supabase } from "../lib/supabase.ts";
 
@@ -19,9 +20,11 @@ export function SettingsPage() {
   const { settings, reload } = useCompany();
   const [form, setForm] = useState(settings);
   const [emails, setEmails] = useState<string[]>([""]);
+  const [branches, setBranches] = useState<BranchMap>(settings.branches);
   useEffect(() => {
     setForm(settings);
     setEmails(settings.emails.length > 0 ? settings.emails : [""]);
+    setBranches(settings.branches);
   }, [settings]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -61,6 +64,11 @@ export function SettingsPage() {
     });
     if (rpcError) {
       setError(toMessage(rpcError));
+      return;
+    }
+    const { error: branchError } = await supabase.from("company_settings").update({ branches }).eq("id", 1);
+    if (branchError) {
+      setError(toMessage(branchError));
       return;
     }
     await reload();
@@ -147,6 +155,33 @@ export function SettingsPage() {
             }}
           />
         </div>
+        <h2>見積書の拠点</h2>
+        <p className="fine">見積書の右側に出します。他社へ導入するときは、社名と住所を書き換えてください。</p>
+        {(Object.keys(BRANCH_LABEL) as BranchKey[]).map((key) => (
+          <div className="stack" key={key}>
+            <h3>{BRANCH_LABEL[key]}</h3>
+            <label className="field">
+              <span>表示名</span>
+              <input
+                value={branches[key].companyName}
+                onChange={(event) => setBranches({ ...branches, [key]: { ...branches[key], companyName: event.target.value } })}
+              />
+            </label>
+            <label className="field">
+              <span>住所・電話・メール（1行ずつ）</span>
+              <textarea
+                rows={4}
+                value={branches[key].lines.join("\n")}
+                onChange={(event) =>
+                  setBranches({
+                    ...branches,
+                    [key]: { ...branches[key], lines: event.target.value.split("\n") },
+                  })
+                }
+              />
+            </label>
+          </div>
+        ))}
         <button className="btn" type="submit">
           保存する
         </button>

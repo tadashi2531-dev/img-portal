@@ -5,17 +5,23 @@ import { DraftRestored, useFieldDraft } from "../components/fieldDraft.tsx";
 import { StatusPill } from "../components/StatusPill.tsx";
 import { primaryEmail, useCompany } from "../components/CompanyContext.tsx";
 import { MailSendPanel } from "../components/MailSendPanel.tsx";
+import { CostPanel } from "../components/CostPanel.tsx";
+import { EstimateSheet } from "../components/EstimateSheet.tsx";
 import { FieldMic, useVoiceApply } from "../components/VoiceContext.tsx";
 import { Banner, HazardStripe, SelectField, TextArea, TextField } from "../components/ui.tsx";
-import { renderDocumentPdf } from "../lib/documentPdf.ts";
-import { appendDictation } from "../lib/speech.ts";
+import { renderQuotePdf } from "../lib/documentPdf.ts";
 import { useUnsaved } from "../components/unsaved.tsx";
+import { branchProfile } from "../lib/branches.ts";
+import { costMath, defaultCostSheet, parseCostSheet, sellingUnitPrice, type CostSheet } from "../lib/estimateCost.ts";
+import { buildEstimateXlsx } from "../lib/estimateWorkbook.ts";
+import { applySpeechCommand, parseEstimateSpeech } from "../lib/estimateVoice.ts";
 import { duplicateEstimate, getEstimate, listCustomers, saveEstimate, suggestEstimateNo, type EstimateLineInput } from "../lib/api.ts";
-import { markEstimateOrdered } from "../lib/portalApi.ts";
+import { markEstimateOrdered, sendAiInbox } from "../lib/portalApi.ts";
 import { buildEstimateEmail } from "../lib/emailDraft.ts";
 import { toMessage } from "../lib/errors.ts";
 import {
   addDaysISO,
+  formatDateJa,
   formatYen,
   isDiscount,
   lineAmount,
@@ -24,9 +30,9 @@ import {
   parseYen,
   percentToRate,
   rateToPercentInput,
-  summarize,
   todayISO,
 } from "../lib/money.ts";
+import { formatQuantityLabel, formatSheetNumber, quoteTotals, type RowType } from "../lib/quoteMath.ts";
 import {
   ESTIMATE_STATUSES,
   STATUS_LABEL,
@@ -39,6 +45,7 @@ import {
 type LineForm = {
   key: string;
   id?: string;
+  rowType: RowType;
   itemName: string;
   spec: string;
   quantity: string;
@@ -60,6 +67,10 @@ type EstimateForm = {
   notes: string;
   status: EstimateStatus;
   taxPercent: string;
+  branchKey: "shimane" | "miyagi";
+  expiryText: string;
+  discount: string;
+  cost: CostSheet;
   lines: LineForm[];
 };
 
@@ -68,6 +79,7 @@ type LocationState = { duplicatedFrom?: string; justSaved?: boolean } | null;
 function blankLine(): LineForm {
   return {
     key: crypto.randomUUID(),
+    rowType: "item",
     itemName: "",
     spec: "",
     quantity: "1",
@@ -79,6 +91,7 @@ function blankLine(): LineForm {
 function discountLine(): LineForm {
   return {
     key: crypto.randomUUID(),
+    rowType: "item",
     itemName: "値引き",
     spec: "",
     quantity: "1",
@@ -103,6 +116,10 @@ function emptyForm(estimateNo = ""): EstimateForm {
     notes: "",
     status: "draft",
     taxPercent: "10",
+    branchKey: "shimane",
+    expiryText: "",
+    discount: "0",
+    cost: defaultCostSheet(),
     lines: [blankLine()],
   };
 }
@@ -122,11 +139,16 @@ function fromDetail(detail: EstimateDetail): EstimateForm {
     notes: detail.notes,
     status: detail.status,
     taxPercent: rateToPercentInput(detail.taxRate || 0.1),
+    branchKey: detail.branchKey,
+    expiryText: detail.expiryText,
+    discount: String(detail.discountAmount || 0),
+    cost: parseCostSheet(detail.costSheet),
     lines:
       detail.items.length > 0
         ? detail.items.map((item) => ({
             key: item.id,
             id: item.id,
+            rowType: item.rowType,
             itemName: item.itemName,
             spec: item.spec,
             quantity: String(item.quantity),
@@ -138,6 +160,7 @@ function fromDetail(detail: EstimateDetail): EstimateForm {
 }
 
 function isIgnorable(line: LineForm): boolean {
+  if (line.rowType !== "item") return !line.itemName.trim();
   return !line.itemName.trim() && !line.spec.trim() && (line.unitPrice.trim() === "" || line.unitPrice.trim() === "0");
 }
 
@@ -147,6 +170,10 @@ function collectLines(lines: LineForm[]): { error: string | null; items: Estimat
     if (isIgnorable(line)) continue;
     const itemName = line.itemName.trim();
     if (!itemName) return { error: "品名を入力してください。", items: [] };
+    if (line.rowType !== "item") {
+      items.push({ id: line.id, rowType: line.rowType, itemName, spec: line.spec, quantity: 0, unit: "", unitPrice: 0 });
+      continue;
+    }
     const quantity = parseDecimal(line.quantity);
     const unitPrice = parseYen(line.unitPrice);
     if (quantity == null || quantity < 0 || unitPrice == null) {
@@ -154,6 +181,7 @@ function collectLines(lines: LineForm[]): { error: string | null; items: Estimat
     }
     items.push({
       id: line.id,
+      rowType: "item",
       itemName,
       spec: line.spec,
       quantity,
@@ -172,12 +200,23 @@ export function EstimateEditorPage() {
   const { setDirty } = useUnsaved();
   const { settings } = useCompany();
   const { session } = useAuth();
-  useVoiceApply(({ transcript, intent }) => {
-    if (intent.kind === "estimate" && intent.keyword) patch({ title: intent.keyword });
-    else if (intent.kind === "text" && transcript) {
-      setForm((current) => ({ ...current, notes: appendDictation(current.notes, transcript) }));
+  useVoiceApply(({ transcript }) => {
+    const command = parseEstimateSpeech(transcript);
+    if (command.kind === "unknown") {
+      setFreeInstruction(transcript.trim());
+      setNotice("この指示は画面の項目に直せません。AIに送るボタンで下書きに回せます。保存はしていません。");
+      return;
     }
-    setNotice("聞き取りを欄に入れました。保存はしていません。");
+    if (command.kind === "confirm") {
+      setNotice("見積の編集中です。過去の見積から作る画面で、選んだ見積の確定に使えます。");
+      return;
+    }
+    const next = applySpeechCommand(form, command);
+    if (!next) return;
+    setUndoForm(form);
+    setForm(next);
+    setFreeInstruction("");
+    setNotice(`${command.label}保存はしていません。`);
   });
   const mailRef = useRef<HTMLDivElement>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -197,6 +236,8 @@ export function EstimateEditorPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [undoForm, setUndoForm] = useState<EstimateForm | null>(null);
+  const [freeInstruction, setFreeInstruction] = useState("");
   const [showMail, setShowMail] = useState(false);
   const [copied, setCopied] = useState("");
   const [orderedOn, setOrderedOn] = useState(todayISO);
@@ -302,9 +343,14 @@ export function EstimateEditorPage() {
       return { line, quantity, unitPrice, amount };
     });
     const items = collectLines(form.lines).items;
-    const totals = summarize(items, taxRate);
+    const quote = quoteTotals(
+      items.map((item) => ({ rowType: item.rowType ?? "item", quantity: item.quantity, unitPrice: item.unitPrice })),
+      parseYen(form.discount) ?? 0,
+      taxRate,
+    );
+    const totals = { subtotal: quote.net, tax: quote.tax, total: quote.total, gross: quote.gross, discount: quote.discount };
     return { percent, taxRate, priced, items, totals };
-  }, [form.lines, form.taxPercent]);
+  }, [form.lines, form.taxPercent, form.discount]);
 
   const customerName = form.createCustomer
     ? form.newCustomerName.trim()
@@ -371,6 +417,10 @@ export function EstimateEditorPage() {
         status: form.status,
         notes: form.notes,
         taxPercent: preview.percent,
+        discountAmount: preview.totals.discount,
+        branchKey: form.branchKey,
+        expiryText: form.expiryText,
+        costSheet: form.cost,
         lines: preview.items,
       });
       const fresh = await getEstimate(savedId);
@@ -480,7 +530,29 @@ export function EstimateEditorPage() {
         {id ? <StatusPill status={form.status} /> : null}
       </div>
       {error ? <Banner tone="error">{error}</Banner> : null}
-      {notice ? <Banner tone="ok">{notice}</Banner> : null}
+      {notice ? (
+        <div className="voice-toast">
+          <Banner tone="ok">{notice}</Banner>
+          {undoForm ? (
+            <button className="btn quiet" type="button" onClick={() => { setForm(undoForm); setUndoForm(null); setNotice("一つ戻しました。保存はしていません。"); }}>
+              元に戻す
+            </button>
+          ) : null}
+          {freeInstruction ? (
+            <button
+              className="btn quiet"
+              type="button"
+              onClick={() =>
+                void sendAiInbox(`見積 ${id ?? "未保存"} ${form.estimateNo}\n${freeInstruction}`)
+                  .then(() => setNotice("指示をAIの下書きへ送りました。見積そのものはまだ保存していません。"))
+                  .catch((caught: unknown) => setError(toMessage(caught)))
+              }
+            >
+              この指示をAIに送る
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       <section className="card stack">
         <h2>見出し</h2>
@@ -508,6 +580,11 @@ export function EstimateEditorPage() {
           </SelectField>
           <TextField label="発行日" type="date" value={form.issueDate} onChange={(issueDate) => patch({ issueDate })} />
           <TextField label="有効期限" type="date" value={form.validUntil} onChange={(validUntil) => patch({ validUntil })} />
+          <SelectField label="拠点" value={form.branchKey} onChange={(branchKey) => patch({ branchKey: branchKey === "miyagi" ? "miyagi" : "shimane" })}>
+            <option value="shimane">島根本社</option>
+            <option value="miyagi">宮城営業所</option>
+          </SelectField>
+          <TextField label="有効期限の表示" value={form.expiryText} onChange={(expiryText) => patch({ expiryText })} placeholder="空なら日付を使います" />
           <TextField label="現場名" value={form.siteName} onChange={(siteName) => patch({ siteName })} />
           <FieldMic separator=" " value={form.siteName} onChange={(siteName) => patch({ siteName })} />
           <TextField label="件名" value={form.title} onChange={(title) => patch({ title })} />
@@ -555,6 +632,108 @@ export function EstimateEditorPage() {
         <DraftRestored active={notesDraft.restored} onDiscard={notesDraft.discard} />
       </section>
 
+      <div className="estimate-workspace">
+        <EstimateSheet
+          customerName={customerName}
+          expiryLabel={form.expiryText.trim() || formatDateJa(form.validUntil)}
+          total={preview.totals.total}
+          estimateNo={form.estimateNo}
+          issueDateLabel={formatDateJa(form.issueDate)}
+          branch={branchProfile(settings.branches, form.branchKey)}
+          rows={form.lines.filter((line) => line.itemName.trim() || line.rowType === "item").map((line) => {
+            if (line.rowType !== "item") return { key: line.key, rowType: line.rowType, name: line.itemName, quantityLabel: "", priceLabel: "", amountLabel: "" };
+            const quantity = parseDecimal(line.quantity) ?? 0;
+            const unitPrice = parseYen(line.unitPrice) ?? 0;
+            return {
+              key: line.key,
+              rowType: line.rowType,
+              name: line.itemName,
+              quantityLabel: formatQuantityLabel(quantity, line.unit),
+              priceLabel: formatSheetNumber(unitPrice),
+              amountLabel: formatSheetNumber(lineAmount(quantity, unitPrice)),
+            };
+          })}
+          gross={preview.totals.gross}
+          discount={preview.totals.discount}
+          net={preview.totals.subtotal}
+          tax={preview.totals.tax}
+          taxPercentLabel={`${form.taxPercent || "10"}％`}
+          notes={form.notes}
+          notesRed={form.cost.notesRed}
+        />
+        <CostPanel
+          sheet={form.cost}
+          net={preview.totals.subtotal}
+          onChange={(cost) => patch({ cost })}
+          onSyncArea={() => {
+            const area = String(costMath(form.cost).totalArea);
+            setUndoForm(form);
+            setForm((current) => ({
+              ...current,
+              lines: current.lines.map((line) => (line.rowType === "item" && line.unit.includes("㎡") ? { ...line, quantity: area } : line)),
+            }));
+            setNotice("合計面積を㎡の明細へ入れました。保存はしていません。");
+          }}
+          onApplyPrice={(index) => {
+            const math = costMath(form.cost);
+            const material = form.cost.materials[index];
+            const price = sellingUnitPrice(math.materials[index]?.unitPerSqm ?? 0, Number(form.cost.laborUnit) || 0, Number(form.cost.laborCoats) || 0);
+            setUndoForm(form);
+            setForm((current) => {
+              const target = current.lines.findIndex((line) => line.rowType === "item" && (line.itemName === material?.name || line.unit.includes("㎡")));
+              const nextLine: LineForm = {
+                key: crypto.randomUUID(),
+                rowType: "item",
+                itemName: material?.name || "塗装",
+                spec: "",
+                quantity: String(math.totalArea || 1),
+                unit: "㎡",
+                unitPrice: String(price),
+              };
+              if (target < 0) return { ...current, lines: [...current.lines, nextLine] };
+              return {
+                ...current,
+                lines: current.lines.map((line, lineIndex) =>
+                  lineIndex === target ? { ...line, itemName: line.itemName || nextLine.itemName, quantity: nextLine.quantity, unit: "㎡", unitPrice: String(price) } : line,
+                ),
+              };
+            });
+            setNotice(`売価を${price.toLocaleString("ja-JP")}円/㎡にしました。保存はしていません。`);
+          }}
+          onExcel={() => {
+            const bytes = buildEstimateXlsx({
+              customerName,
+              estimateNo: form.estimateNo,
+              issueDateLabel: formatDateJa(form.issueDate),
+              expiryLabel: form.expiryText.trim() || formatDateJa(form.validUntil),
+              branch: branchProfile(settings.branches, form.branchKey),
+              rows: preview.items.filter((item) => (item.rowType ?? "item") === "item").map((item) => ({
+                name: item.itemName,
+                quantityLabel: formatQuantityLabel(item.quantity, item.unit),
+                priceLabel: formatSheetNumber(item.unitPrice),
+                amount: lineAmount(item.quantity, item.unitPrice),
+              })),
+              gross: preview.totals.gross,
+              discount: preview.totals.discount,
+              net: preview.totals.subtotal,
+              tax: preview.totals.tax,
+              total: preview.totals.total,
+              notes: form.notes,
+              cost: form.cost,
+            });
+            const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
+              type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `${form.estimateNo || "estimate"}.xlsx`;
+            link.click();
+            URL.revokeObjectURL(url);
+          }}
+        />
+      </div>
+
       <section className="card stack">
         <h2>明細</h2>
         <datalist id="unit-suggestions">
@@ -567,6 +746,15 @@ export function EstimateEditorPage() {
           return (
             <div key={line.key} className="line-card">
               <div className="line-grid">
+                <label className="field">
+                  <span>行の種類</span>
+                  <select value={line.rowType} onChange={(event) => patchLine(line.key, { rowType: event.target.value as RowType })}>
+                    <option value="item">商品</option>
+                    <option value="heading">見出し</option>
+                    <option value="section">区分</option>
+                    <option value="note">注記</option>
+                  </select>
+                </label>
                 <TextField label="品名" value={line.itemName} onChange={(itemName) => patchLine(line.key, { itemName })} />
                 <TextField label="仕様" value={line.spec} onChange={(spec) => patchLine(line.key, { spec })} />
                 <TextField
@@ -631,12 +819,29 @@ export function EstimateEditorPage() {
           <button className="btn quiet" type="button" onClick={() => patch({ lines: [...form.lines, discountLine()] })}>
             値引き行を追加
           </button>
+          <button className="btn quiet" type="button" onClick={() => patch({ lines: [...form.lines, { ...blankLine(), rowType: "heading", itemName: "＜見出し＞", quantity: "0", unitPrice: "0" }] })}>
+            見出しを追加
+          </button>
+          <button className="btn quiet" type="button" onClick={() => patch({ lines: [...form.lines, { ...blankLine(), rowType: "section", itemName: "区分", quantity: "0", unitPrice: "0" }] })}>
+            区分を追加
+          </button>
+          <button className="btn quiet" type="button" onClick={() => patch({ lines: [...form.lines, { ...blankLine(), rowType: "note", itemName: "※", quantity: "0", unitPrice: "0" }] })}>
+            注記を追加
+          </button>
         </div>
       </section>
 
       <section className="card totals">
         <div className="total-row">
           <span>小計</span>
+          <strong className="money">{formatYen(preview.totals.gross)}</strong>
+        </div>
+        <label className="total-row">
+          <span>調整値引（円）</span>
+          <input className="tax-input" inputMode="numeric" value={form.discount} onChange={(event) => patch({ discount: event.target.value })} aria-label="調整値引" />
+        </label>
+        <div className="total-row">
+          <span>値引後小計</span>
           <strong className={`money${isDiscount(preview.totals.subtotal) ? " discount" : ""}`}>{formatYen(preview.totals.subtotal)}</strong>
         </div>
         <label className="total-row">
@@ -690,28 +895,30 @@ export function EstimateEditorPage() {
             subject={mail.subject}
             body={mail.body}
             makeAttachment={() =>
-              renderDocumentPdf({
-                heading: "御見積書",
-                numberLabel: "見積番号",
-                number: form.estimateNo,
-                customer: customerName,
-                title: form.title,
-                site: form.siteName,
-                dateLabel: "発行日",
-                date: form.issueDate,
-                lines: preview.items.map((item) => ({
-                  name: item.itemName,
-                  spec: item.spec,
-                  qty: String(item.quantity),
-                  unit: item.unit,
-                  price: formatYen(item.unitPrice),
-                  amount: formatYen(lineAmount(item.quantity, item.unitPrice)),
-                })),
-                subtotal: formatYen(preview.totals.subtotal),
-                tax: formatYen(preview.totals.tax),
-                total: formatYen(preview.totals.total),
+              renderQuotePdf({
+                customerName,
+                expiryLabel: form.expiryText.trim() || formatDateJa(form.validUntil),
+                total: preview.totals.total,
+                estimateNo: form.estimateNo,
+                issueDateLabel: formatDateJa(form.issueDate),
+                companyName: branchProfile(settings.branches, form.branchKey).companyName,
+                companyLines: branchProfile(settings.branches, form.branchKey).lines,
+                rows: form.lines
+                  .filter((line) => line.itemName.trim())
+                  .map((line) => ({
+                    rowType: line.rowType,
+                    name: line.itemName,
+                    quantityLabel: line.rowType === "item" ? formatQuantityLabel(parseDecimal(line.quantity) ?? 0, line.unit) : "",
+                    priceLabel: line.rowType === "item" ? formatSheetNumber(parseYen(line.unitPrice) ?? 0) : "",
+                    amountLabel: line.rowType === "item" ? formatSheetNumber(lineAmount(parseDecimal(line.quantity) ?? 0, parseYen(line.unitPrice) ?? 0)) : "",
+                  })),
+                gross: preview.totals.gross,
+                discount: preview.totals.discount,
+                net: preview.totals.subtotal,
+                tax: preview.totals.tax,
+                taxPercentLabel: `${form.taxPercent || "10"}％`,
                 notes: form.notes,
-                issuer: `${settings.companyName}　${settings.trade}`,
+                notesRed: form.cost.notesRed,
               }).then((bytes) => ({ filename: `${form.estimateNo || "estimate"}.pdf`, bytes }))
             }
           />

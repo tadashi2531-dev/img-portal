@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { DEFAULT_BRANCHES, parseBranches, type BranchMap } from "../lib/branches.ts";
 import { supabase } from "../lib/supabase.ts";
 
 export type CompanySettings = {
@@ -8,9 +9,10 @@ export type CompanySettings = {
   phone: string;
   email: string;
   emails: string[];
+  branches: BranchMap;
 };
 
-const empty: CompanySettings = { companyName: "", trade: "", address: "", phone: "", email: "", emails: [] };
+const empty: CompanySettings = { companyName: "", trade: "", address: "", phone: "", email: "", emails: [], branches: DEFAULT_BRANCHES };
 
 export function primaryEmail(settings: Pick<CompanySettings, "email" | "emails">): string {
   return settings.emails.find((item) => item.trim())?.trim() || settings.email.trim();
@@ -27,7 +29,7 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
   async function reload() {
     const { data, error } = await supabase
       .from("company_settings")
-      .select("company_name, trade, address, phone, email, emails")
+      .select("company_name, trade, address, phone, email, emails, branches")
       .eq("id", 1)
       .maybeSingle();
     if (error || !data) return;
@@ -38,6 +40,7 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
       phone: string;
       email: string;
       emails: string[] | null;
+      branches: unknown;
     };
     const emails = (Array.isArray(row.emails) ? row.emails : [])
       .map((item) => (typeof item === "string" ? item.trim() : ""))
@@ -50,6 +53,7 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
       phone: row.phone ?? "",
       email: list[0] ?? "",
       emails: list,
+      branches: parseBranches(row.branches),
     });
   }
 

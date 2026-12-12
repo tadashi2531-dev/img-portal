@@ -22,6 +22,7 @@ export type Customer = {
 export type EstimateItem = {
   id: string;
   sort: number;
+  rowType: "item" | "heading" | "section" | "note";
   itemName: string;
   spec: string;
   quantity: number;
@@ -49,6 +50,10 @@ export type EstimateDetail = EstimateListItem & {
   subtotal: number;
   taxRate: number;
   tax: number;
+  discountAmount: number;
+  branchKey: "shimane" | "miyagi";
+  expiryText: string;
+  costSheet: unknown;
   items: EstimateItem[];
 };
 
