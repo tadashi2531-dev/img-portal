@@ -121,6 +121,11 @@ a { color: var(--yellow); }
 }
 
 .stack { display: flex; flex-direction: column; gap: 14px; }
+.day-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+.day-head h1 { font-size: 1.35rem; }
+.day-date { min-width: min(100%, 220px); margin: 0; }
+.day-row { color: inherit; text-decoration: none; display: block; }
+.day-row:hover { border-color: var(--yellow); }
 .lead { color: var(--muted); margin-top: 6px; }
 .fine { color: var(--muted); font-size: 0.85rem; }
 .draft-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

@@ -6,6 +6,7 @@ import { VoiceBar, VoiceProvider } from "./components/VoiceContext.tsx";
 import { HazardStripe } from "./components/ui.tsx";
 import { UnsavedProvider } from "./components/unsaved.tsx";
 import { CustomersPage } from "./pages/CustomersPage.tsx";
+import { DayPage } from "./pages/DayPage.tsx";
 import { DocumentsPage } from "./pages/DocumentsPage.tsx";
 import { EstimateEditorPage } from "./pages/EstimateEditorPage.tsx";
 import { EstimatePrintPage } from "./pages/EstimatePrintPage.tsx";
@@ -54,6 +55,8 @@ function Gate() {
             <Routes>
           <Route path="/" element={<Navigate to="/ai" replace />} />
           <Route path="/ai" element={<AiTalkPage />} />
+          <Route path="/day" element={<DayPage />} />
+          <Route path="/day/:date" element={<DayPage />} />
           <Route path="/inquiries" element={<InquiriesPage />} />
           <Route path="/inquiries/:id" element={<InquiriesPage />} />
           <Route path="/estimates" element={<EstimatesPage />} />
