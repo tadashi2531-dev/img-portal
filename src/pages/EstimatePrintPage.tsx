@@ -6,6 +6,7 @@ import { getEstimate } from "../lib/api.ts";
 import { branchProfile } from "../lib/branches.ts";
 import { useCompany } from "../components/CompanyContext.tsx";
 import { parseCostSheet } from "../lib/estimateCost.ts";
+import { buildEstimateXlsx, downloadEstimateXlsx } from "../lib/estimateWorkbook.ts";
 import { toMessage } from "../lib/errors.ts";
 import { formatDateJa, lineAmount } from "../lib/money.ts";
 import { formatQuantityLabel, formatSheetNumber, quoteTotals } from "../lib/quoteMath.ts";
@@ -60,6 +61,34 @@ export function EstimatePrintPage() {
         </button>
         <button type="button" className="btn" onClick={() => window.print()}>
           印刷 / PDFに保存
+        </button>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            const bytes = buildEstimateXlsx({
+              customerName: estimate.customerName,
+              estimateNo: estimate.estimateNo,
+              issueDateLabel: formatDateJa(estimate.issueDate),
+              expiryLabel: estimate.expiryText || formatDateJa(estimate.validUntil),
+              branch: branchProfile(settings.branches, estimate.branchKey),
+              rows: estimate.items.slice(0, 12).map((item) => ({
+                rowType: item.rowType,
+                name: item.itemName,
+                quantity: item.quantity,
+                unitPrice: item.unitPrice,
+                quantityLabel: item.rowType === "item" ? formatQuantityLabel(item.quantity, item.unit) : "",
+              })),
+              discount: totals.discount,
+              taxRate: estimate.taxRate || 0.1,
+              notes: estimate.notes,
+              notesRed: cost.notesRed,
+              cost,
+            });
+            downloadEstimateXlsx(bytes, `${estimate.estimateNo || "estimate"}.xlsx`);
+          }}
+        >
+          スプレッドシートで開く
         </button>
       </div>
       <p className="fine no-print">印刷すると見積書だけが出ます。原価計算は印刷されません。</p>

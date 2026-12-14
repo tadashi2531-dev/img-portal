@@ -5,15 +5,14 @@ import { DraftRestored, useFieldDraft } from "../components/fieldDraft.tsx";
 import { StatusPill } from "../components/StatusPill.tsx";
 import { primaryEmail, useCompany } from "../components/CompanyContext.tsx";
 import { MailSendPanel } from "../components/MailSendPanel.tsx";
-import { CostPanel } from "../components/CostPanel.tsx";
 import { EstimateSheet } from "../components/EstimateSheet.tsx";
 import { FieldMic, useVoiceApply } from "../components/VoiceContext.tsx";
 import { Banner, HazardStripe, SelectField, TextArea, TextField } from "../components/ui.tsx";
 import { renderQuotePdf } from "../lib/documentPdf.ts";
 import { useUnsaved } from "../components/unsaved.tsx";
 import { branchProfile } from "../lib/branches.ts";
-import { costMath, defaultCostSheet, parseCostSheet, sellingUnitPrice, type CostSheet } from "../lib/estimateCost.ts";
-import { buildEstimateXlsx } from "../lib/estimateWorkbook.ts";
+import { defaultCostSheet, parseCostSheet, type CostSheet } from "../lib/estimateCost.ts";
+import { buildEstimateXlsx, downloadEstimateXlsx } from "../lib/estimateWorkbook.ts";
 import { applySpeechCommand, parseEstimateSpeech } from "../lib/estimateVoice.ts";
 import { duplicateEstimate, getEstimate, listCustomers, saveEstimate, suggestEstimateNo, type EstimateLineInput } from "../lib/api.ts";
 import { markEstimateOrdered, sendAiInbox } from "../lib/portalApi.ts";
@@ -633,6 +632,40 @@ export function EstimateEditorPage() {
       </section>
 
       <div className="estimate-workspace">
+        <div className="quote-actions no-print">
+          <button
+            className="btn"
+            type="button"
+            onClick={() => {
+              const bytes = buildEstimateXlsx({
+                customerName,
+                estimateNo: form.estimateNo,
+                issueDateLabel: formatDateJa(form.issueDate),
+                expiryLabel: form.expiryText.trim() || formatDateJa(form.validUntil),
+                branch: branchProfile(settings.branches, form.branchKey),
+                rows: form.lines
+                  .filter((line) => line.itemName.trim())
+                  .slice(0, 12)
+                  .map((line) => ({
+                    rowType: line.rowType,
+                    name: line.itemName,
+                    quantity: parseDecimal(line.quantity) ?? 0,
+                    unitPrice: parseYen(line.unitPrice) ?? 0,
+                    quantityLabel: line.rowType === "item" ? formatQuantityLabel(parseDecimal(line.quantity) ?? 0, line.unit) : "",
+                  })),
+                discount: preview.totals.discount,
+                taxRate: preview.taxRate,
+                notes: form.notes,
+                notesRed: form.cost.notesRed,
+                cost: form.cost,
+              });
+              downloadEstimateXlsx(bytes, `${form.estimateNo || "estimate"}.xlsx`);
+            }}
+          >
+            スプレッドシートで開く
+          </button>
+          <p className="fine">ダウンロードしたファイルを Google スプレッドシートで開きます。左が見積書（印刷される範囲）、右が原価計算です。</p>
+        </div>
         <EstimateSheet
           customerName={customerName}
           expiryLabel={form.expiryText.trim() || formatDateJa(form.validUntil)}
@@ -660,77 +693,6 @@ export function EstimateEditorPage() {
           taxPercentLabel={`${form.taxPercent || "10"}％`}
           notes={form.notes}
           notesRed={form.cost.notesRed}
-        />
-        <CostPanel
-          sheet={form.cost}
-          net={preview.totals.subtotal}
-          onChange={(cost) => patch({ cost })}
-          onSyncArea={() => {
-            const area = String(costMath(form.cost).totalArea);
-            setUndoForm(form);
-            setForm((current) => ({
-              ...current,
-              lines: current.lines.map((line) => (line.rowType === "item" && line.unit.includes("㎡") ? { ...line, quantity: area } : line)),
-            }));
-            setNotice("合計面積を㎡の明細へ入れました。保存はしていません。");
-          }}
-          onApplyPrice={(index) => {
-            const math = costMath(form.cost);
-            const material = form.cost.materials[index];
-            const price = sellingUnitPrice(math.materials[index]?.unitPerSqm ?? 0, Number(form.cost.laborUnit) || 0, Number(form.cost.laborCoats) || 0);
-            setUndoForm(form);
-            setForm((current) => {
-              const target = current.lines.findIndex((line) => line.rowType === "item" && (line.itemName === material?.name || line.unit.includes("㎡")));
-              const nextLine: LineForm = {
-                key: crypto.randomUUID(),
-                rowType: "item",
-                itemName: material?.name || "塗装",
-                spec: "",
-                quantity: String(math.totalArea || 1),
-                unit: "㎡",
-                unitPrice: String(price),
-              };
-              if (target < 0) return { ...current, lines: [...current.lines, nextLine] };
-              return {
-                ...current,
-                lines: current.lines.map((line, lineIndex) =>
-                  lineIndex === target ? { ...line, itemName: line.itemName || nextLine.itemName, quantity: nextLine.quantity, unit: "㎡", unitPrice: String(price) } : line,
-                ),
-              };
-            });
-            setNotice(`売価を${price.toLocaleString("ja-JP")}円/㎡にしました。保存はしていません。`);
-          }}
-          onExcel={() => {
-            const bytes = buildEstimateXlsx({
-              customerName,
-              estimateNo: form.estimateNo,
-              issueDateLabel: formatDateJa(form.issueDate),
-              expiryLabel: form.expiryText.trim() || formatDateJa(form.validUntil),
-              branch: branchProfile(settings.branches, form.branchKey),
-              rows: preview.items.filter((item) => (item.rowType ?? "item") === "item").map((item) => ({
-                name: item.itemName,
-                quantityLabel: formatQuantityLabel(item.quantity, item.unit),
-                priceLabel: formatSheetNumber(item.unitPrice),
-                amount: lineAmount(item.quantity, item.unitPrice),
-              })),
-              gross: preview.totals.gross,
-              discount: preview.totals.discount,
-              net: preview.totals.subtotal,
-              tax: preview.totals.tax,
-              total: preview.totals.total,
-              notes: form.notes,
-              cost: form.cost,
-            });
-            const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
-              type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement("a");
-            link.href = url;
-            link.download = `${form.estimateNo || "estimate"}.xlsx`;
-            link.click();
-            URL.revokeObjectURL(url);
-          }}
         />
       </div>
 
