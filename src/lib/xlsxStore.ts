@@ -109,7 +109,7 @@ export function workbookXml(cells: SheetCell[]): string {
 <dimension ref="A1:T40"/>
 <sheetViews><sheetView workbookViewId="0"><selection activeCell="A1" sqref="A1"/></sheetView></sheetViews>
 <sheetFormatPr defaultRowHeight="18"/>
-<cols><col min="1" max="6" width="18" customWidth="1"/><col min="8" max="20" width="16" customWidth="1"/></cols>
+<cols><col min="1" max="1" width="42" customWidth="1"/><col min="2" max="3" width="14" customWidth="1"/><col min="4" max="6" width="16" customWidth="1"/><col min="8" max="20" width="16" customWidth="1"/></cols>
 <sheetData>${body}</sheetData>
 <printOptions horizontalCentered="1"/>
 <pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="1"/>
@@ -143,11 +143,31 @@ export function estimateWorkbook(cells: SheetCell[]): Uint8Array {
 </Relationships>`;
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<fonts count="1"><font><sz val="11"/><name val="Yu Gothic"/></font></fonts>
-<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF99"/></patternFill></fill></fills>
+<fonts count="3">
+<font><sz val="11"/><name val="Yu Gothic"/></font>
+<font><b/><sz val="14"/><color rgb="FFFFFFFF"/><name val="Yu Gothic"/></font>
+<font><sz val="11"/><color rgb="FFC0392B"/><name val="Yu Gothic"/></font>
+</fonts>
+<fills count="7">
+<fill><patternFill patternType="none"/></fill>
+<fill><patternFill patternType="gray125"/></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFFFFF99"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF3C81BA"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF436784"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF0F546C"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFD7E5F2"/></patternFill></fill>
+</fills>
 <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/></cellXfs>
+<cellXfs count="7">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/>
+<xf numFmtId="0" fontId="1" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
+<xf numFmtId="0" fontId="1" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
+<xf numFmtId="0" fontId="1" fillId="5" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
+<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="0" fontId="0" fillId="6" borderId="0" xfId="0" applyFill="1"/>
+</cellXfs>
 </styleSheet>`;
   return zipStore([
     { name: "[Content_Types].xml", data: encoder.encode(types) },
