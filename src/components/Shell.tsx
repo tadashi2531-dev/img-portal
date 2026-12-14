@@ -9,6 +9,7 @@ import { useUnsaved } from "./unsaved.tsx";
 
 const NAV = [
   { path: "/ai", label: "AIに話す" },
+  { path: "/day", label: "日別" },
   { path: "/inquiries", label: "案件" },
   { path: "/estimates", label: "見積" },
   { path: "/orders", label: "受注" },

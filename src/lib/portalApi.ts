@@ -1,6 +1,6 @@
 import { getEstimate, saveEstimate, suggestEstimateNo } from "./api.ts";
 import { AppError } from "./errors.ts";
-import { addDaysISO, asNumber, lineAmount, normalizeQuantity, percentToRate, summarize, todayISO } from "./money.ts";
+import { addDaysISO, asNumber, formatYen, lineAmount, normalizeQuantity, percentToRate, summarize, todayISO } from "./money.ts";
 import { supabase } from "./supabase.ts";
 import {
   isCostCategory,
@@ -1232,6 +1232,171 @@ export async function clearFiction(): Promise<void> {
     const { error: customerDeleteError } = await supabase.from("customers").delete().in("id", customerIds);
     if (customerDeleteError) throw customerDeleteError;
   }
+}
+
+export type DayItem = {
+  id: string;
+  href: string;
+  title: string;
+  lines: string[];
+};
+
+export type DayBoard = {
+  surveys: DayItem[];
+  jobs: DayItem[];
+  trips: DayItem[];
+  orders: DayItem[];
+  dues: DayItem[];
+  others: DayItem[];
+};
+
+function clock(value: unknown): string {
+  const match = /^(\d{2}):(\d{2})/.exec(text(value));
+  return match ? `${match[1]}:${match[2]}` : "";
+}
+
+function dayIndex(start: string, date: string): string {
+  const [startYear, startMonth, startDay] = start.split("-").map(Number);
+  const [year, month, day] = date.split("-").map(Number);
+  const from = Date.UTC(startYear, startMonth - 1, startDay);
+  const to = Date.UTC(year, month - 1, day);
+  const count = Math.round((to - from) / 86400000) + 1;
+  return count > 0 ? `${count}日目` : "";
+}
+
+function filled(lines: string[]): string[] {
+  return lines.filter((line) => line.trim() !== "");
+}
+
+export async function listDay(date: string): Promise<DayBoard> {
+  const [surveys, rangedJobs, dayRows, trips, orders, documents, invoices, inquiries, expenses, estimates] = await Promise.all([
+    supabase.from("inquiry_surveys").select("id, inquiry_id, visit_time, attendees, notes, inquiries(site_name, customers(name))").eq("visit_on", date),
+    supabase.from("jobs").select("id, title, site_name, start_date").lte("start_date", date).gte("end_date", date),
+    supabase.from("job_days").select("work_content, assignee, hours, jobs(id, title, site_name, start_date)").eq("work_date", date),
+    supabase.from("trips").select("id, title, lodging, hotel_name, check_in, check_out").lte("depart_on", date).gte("return_on", date),
+    supabase.from("orders").select("id, job_id, amount, customers(name), estimates(estimate_no, site_name)").eq("ordered_on", date),
+    supabase.from("documents").select("id, title, doc_kind").eq("due_on", date),
+    supabase.from("invoices").select("id, invoice_no, site_name, customers(name)").eq("due_on", date),
+    supabase.from("inquiries").select("id, site_name, customers(name)").eq("received_on", date),
+    supabase.from("inquiry_expenses").select("id, inquiry_id, category, amount, notes, inquiries(site_name)").eq("spent_on", date),
+    supabase.from("estimates").select("id, estimate_no, site_name, title, customers(name)").eq("issue_date", date),
+  ]);
+  const failed = [surveys, rangedJobs, dayRows, trips, orders, documents, invoices, inquiries, expenses, estimates].find((result) => result.error);
+  if (failed?.error) throw failed.error;
+
+  const jobs = new Map<string, DayItem>();
+  for (const row of (rangedJobs.data ?? []) as Raw[]) {
+    const id = text(row.id);
+    const start = text(row.start_date);
+    jobs.set(id, {
+      id,
+      href: `/jobs/${id}`,
+      title: text(row.site_name) || text(row.title) || "現場名未設定",
+      lines: filled(["この日は工程の期間内です", start ? dayIndex(start, date) : ""]),
+    });
+  }
+  for (const row of (dayRows.data ?? []) as Raw[]) {
+    const job = one(row.jobs);
+    const id = text(job?.id);
+    if (!id) continue;
+    const start = text(job?.start_date);
+    const hours = asNumber(row.hours);
+    jobs.set(id, {
+      id,
+      href: `/jobs/${id}`,
+      title: text(job?.site_name) || text(job?.title) || "現場名未設定",
+      lines: filled([
+        text(row.work_content),
+        text(row.assignee) ? `担当 ${text(row.assignee)}` : "",
+        hours > 0 ? `${hours}時間` : "",
+        start ? dayIndex(start, date) : "",
+      ]),
+    });
+  }
+
+  return {
+    surveys: ((surveys.data ?? []) as Raw[]).map((row) => {
+      const inquiry = one(row.inquiries);
+      const inquiryId = text(row.inquiry_id);
+      return {
+        id: text(row.id),
+        href: `/inquiries/${inquiryId}`,
+        title: text(inquiry?.site_name) || "案件名未設定",
+        lines: filled([
+          clock(row.visit_time),
+          text(one(inquiry?.customers)?.name) ? `得意先 ${text(one(inquiry?.customers)?.name)}` : "",
+          text(row.attendees) ? `同行者 ${text(row.attendees)}` : "",
+          text(row.notes),
+        ]),
+      };
+    }),
+    jobs: [...jobs.values()],
+    trips: ((trips.data ?? []) as Raw[]).map((row) => ({
+      id: text(row.id),
+      href: `/trips/${text(row.id)}`,
+      title: text(row.title) || "出張名未設定",
+      lines: filled([
+        text(row.hotel_name) || text(row.lodging) ? `宿泊 ${text(row.hotel_name) || text(row.lodging)}` : "",
+        text(row.check_in) || text(row.check_out) ? `チェックイン ${text(row.check_in) || "未設定"} ／ チェックアウト ${text(row.check_out) || "未設定"}` : "",
+      ]),
+    })),
+    orders: ((orders.data ?? []) as Raw[]).map((row) => {
+      const estimate = one(row.estimates);
+      const jobId = text(row.job_id);
+      return {
+        id: text(row.id),
+        href: jobId ? `/jobs/${jobId}` : "/orders",
+        title: text(estimate?.estimate_no) || "見積番号未設定",
+        lines: filled([
+          text(one(row.customers)?.name) ? `得意先 ${text(one(row.customers)?.name)}` : "",
+          text(estimate?.site_name) ? `現場 ${text(estimate?.site_name)}` : "",
+          formatYen(asNumber(row.amount)),
+        ]),
+      };
+    }),
+    dues: [
+      ...((documents.data ?? []) as Raw[]).map((row) => ({
+        id: text(row.id),
+        href: "/documents",
+        title: text(row.title) || "書類名未設定",
+        lines: filled([text(row.doc_kind) ? `書類 ${text(row.doc_kind)}` : "書類の期限"]),
+      })),
+      ...((invoices.data ?? []) as Raw[]).map((row) => ({
+        id: text(row.id),
+        href: `/invoices/${text(row.id)}`,
+        title: text(row.invoice_no) || "請求番号未設定",
+        lines: filled([
+          text(one(row.customers)?.name) ? `得意先 ${text(one(row.customers)?.name)}` : "",
+          text(row.site_name) ? `現場 ${text(row.site_name)}` : "",
+          "請求の期限",
+        ]),
+      })),
+    ],
+    others: [
+      ...((inquiries.data ?? []) as Raw[]).map((row) => ({
+        id: `inquiry-${text(row.id)}`,
+        href: `/inquiries/${text(row.id)}`,
+        title: text(row.site_name) || "案件名未設定",
+        lines: filled([text(one(row.customers)?.name) ? `得意先 ${text(one(row.customers)?.name)}` : "", "受付日"]),
+      })),
+      ...((expenses.data ?? []) as Raw[]).map((row) => ({
+        id: text(row.id),
+        href: `/inquiries/${text(row.inquiry_id)}`,
+        title: text(one(row.inquiries)?.site_name) || "案件の経費",
+        lines: filled([`${text(row.category)} ${formatYen(asNumber(row.amount))}`, text(row.notes)]),
+      })),
+      ...((estimates.data ?? []) as Raw[]).map((row) => ({
+        id: `estimate-${text(row.id)}`,
+        href: `/estimates/${text(row.id)}`,
+        title: text(row.estimate_no) || "見積番号未設定",
+        lines: filled([
+          text(one(row.customers)?.name) ? `得意先 ${text(one(row.customers)?.name)}` : "",
+          text(row.site_name) || text(row.title),
+          "見積の発行日",
+        ]),
+      })),
+    ],
+  };
 }
 
 async function fictionJpeg(): Promise<Blob> {
